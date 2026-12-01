@@ -60,6 +60,8 @@ Deletion returns a tombstoned expense with its existing payload and a newer revi
 
 Cursors are signed, account-bound, and based on a private per-user sequence. Pagination freezes its upper boundary; later writes appear in the next catch-up cycle. Keep deletion and operation history for this MVP. An invalid cursor restarts catch-up without clearing local data or pending requests. Never use a client clock as a cursor.
 
+The native app stops a catch-up attempt if a page with more results has no changes or the cursor fails to advance. The last valid page and its cursor remain available for retry.
+
 ## Errors and review
 
 - `401`: credential invalid/expired. Preserve the local store and queue; sign in again.
@@ -75,6 +77,12 @@ While a rejected operation awaits review, iOS can upload unrelated personal book
 - `429`: login throttling; respect `Retry-After`.
 
 Server errors and transport failures leave the exact prepared request pending. A lost success response may have committed; retrying must return its original result without a second financial effect. Future API migrations must preserve and route existing prepared v1 requests rather than treating them as a new protocol.
+
+The native app makes up to two delayed retries for temporary sync failures. A malformed proxy response does not reject a draft or expire the account session. Signing out or switching accounts cancels the previous sync, and late responses cannot change the active session or its store.
+
+If a newer revision arrives while a conflict is open, the native app updates the comparison and requires any pending choice to be confirmed against the new revision.
+
+Shared balance refreshes may pull while an upload is waiting. Concurrent pull requests in the native app share one catch-up per active profile. Only a complete catch-up updates the time shown for the last balance check. Outbox dependency checks still use the earliest queued operation for the affected record.
 
 ## Subsequent API versions
 

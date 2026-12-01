@@ -33,7 +33,8 @@
       "title": "What sharing exposes",
       "paragraphs": [
         "Accepting the first invitation establishes a sharing connection. Shared expenses, their payer and split, edit/delete history and recorded repayments are visible to both participating accounts. Either participant can edit shared expenses. Your category assignments and budgets stay private to your account.",
-        "When email delivery is enabled, the configured email service handles verification messages and invitations, including the recipient address and message contents."
+        "When email delivery is enabled, the configured email service handles verification messages and invitations, including the recipient address and message contents.",
+        "If you enable shared alerts, Spendie stores an Apple push token for the signed-in device to deliver notifications through Apple Push Notification service. Supported devices also register a preview key. Spendie encrypts the account name and any amount for that device before sending the alert through Apple. The device may show those details according to its notification preview settings. Alerts omit expense descriptions. The registration expires after seven days unless renewed. The server removes it when it processes sign-out or when you turn alerts off in Spendie."
       ]
     },
     {

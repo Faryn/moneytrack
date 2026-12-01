@@ -14,6 +14,7 @@ defmodule MoneyTrackWeb.SharedLive do
        conflict: nil,
        editing: nil,
        edit_form: nil,
+       waiting_for_rates: false,
        share_form:
          to_form(
            %{
@@ -59,6 +60,22 @@ defmodule MoneyTrackWeb.SharedLive do
 
   @impl true
   def handle_info(:ledger_changed, socket), do: {:noreply, reload(socket)}
+
+  @impl true
+  def handle_async(:expense_rates, {:ok, {params, rates}}, socket) do
+    if socket.assigns.waiting_for_rates && params == socket.assigns.edit_form.params do
+      save_edit(assign(socket, waiting_for_rates: false), params, fn -> rates end)
+    else
+      {:noreply, socket}
+    end
+  end
+
+  def handle_async(:expense_rates, {:exit, {:shutdown, :cancel}}, socket), do: {:noreply, socket}
+
+  def handle_async(:expense_rates, {:exit, _reason}, socket) do
+    {:noreply, socket |> assign(waiting_for_rates: false) |> rate_error()}
+  end
+
   @impl true
   def handle_event("share", %{"share" => p}, socket) do
     source = Enum.find(socket.assigns.personal.expenses, &(&1.id == p["id"]))
@@ -97,32 +114,21 @@ defmodule MoneyTrackWeb.SharedLive do
     {:noreply, if(e, do: start_edit(socket, e), else: socket)}
   end
 
-  def handle_event("edit_change", %{"shared" => p}, socket),
-    do: {:noreply, assign(socket, edit_form: to_form(p, as: :shared))}
+  def handle_event("edit_change", %{"shared" => p}, socket) do
+    socket =
+      if socket.assigns.edit_form && p == socket.assigns.edit_form.params,
+        do: socket,
+        else: cancel_expense_rates(socket)
+
+    {:noreply, assign(socket, edit_form: to_form(p, as: :shared))}
+  end
+
+  def handle_event("save", %{"shared" => _}, %{assigns: %{waiting_for_rates: true}} = socket),
+    do: {:noreply, socket}
 
   def handle_event("save", %{"shared" => p}, socket) do
     socket = assign(socket, edit_form: to_form(p, as: :shared))
-
-    current = Enum.find(socket.assigns.sharing.expenses, &(&1["entityID"] == p["id"]))
-    old_conversion = if current, do: current["payload"]["conversion"]
-
-    with {:ok, amount, conversion} <-
-           MoneyTrack.Currency.from_input(p["amount"], p["currency"], old_conversion),
-         {:ok, date} <- Date.from_iso8601(p["day"] || "") do
-      payload = %{
-        "id" => p["id"],
-        "amount" => amount,
-        "conversion" => conversion,
-        "description" => p["description"],
-        "day" => day(date),
-        "paidByCreator" => p["paidByCreator"] == "true",
-        "creatorSplit" => p["creatorSplit"]
-      }
-
-      {:noreply, save(socket, op("shared_expense", payload, int_value(p["revision"])))}
-    else
-      _ -> {:noreply, assign(socket, error: gettext("Enter a valid amount and date."))}
-    end
+    save_edit(socket, p, &MoneyTrack.Currency.cached_rates/0)
   end
 
   def handle_event("category", %{"assignment" => p}, socket) do
@@ -184,7 +190,7 @@ defmodule MoneyTrackWeb.SharedLive do
   def handle_event("cancel", _, socket),
     do:
       {:noreply,
-       assign(socket,
+       assign(cancel_expense_rates(socket),
          editing: nil,
          edit_form: nil,
          repayment_form: nil,
@@ -223,10 +229,52 @@ defmodule MoneyTrackWeb.SharedLive do
     end
   end
 
+  defp save_edit(socket, p, load_rates) do
+    current = Enum.find(socket.assigns.sharing.expenses, &(&1["entityID"] == p["id"]))
+    old_conversion = if current, do: current["payload"]["conversion"]
+
+    with {:ok, date} <- Date.from_iso8601(p["day"] || ""),
+         {:ok, amount, conversion} <-
+           MoneyTrack.Currency.from_input(p["amount"], p["currency"], old_conversion, load_rates) do
+      payload = %{
+        "id" => p["id"],
+        "amount" => amount,
+        "conversion" => conversion,
+        "description" => p["description"],
+        "day" => day(date),
+        "paidByCreator" => p["paidByCreator"] == "true",
+        "creatorSplit" => p["creatorSplit"]
+      }
+
+      {:noreply, save(socket, op("shared_expense", payload, int_value(p["revision"])))}
+    else
+      :fetch_rates ->
+        {:noreply,
+         socket
+         |> assign(waiting_for_rates: true)
+         |> start_async(:expense_rates, fn -> {p, MoneyTrack.Currency.rates()} end)}
+
+      {:error, "Exchange rates are unavailable for this currency."} ->
+        {:noreply, rate_error(socket)}
+
+      _ ->
+        {:noreply, assign(socket, error: gettext("Enter a valid amount and date."))}
+    end
+  end
+
+  defp rate_error(socket),
+    do: assign(socket, error: gettext("Exchange rates are unavailable for this currency."))
+
+  defp cancel_expense_rates(%{assigns: %{waiting_for_rates: true}} = socket),
+    do: socket |> cancel_async(:expense_rates) |> assign(waiting_for_rates: false)
+
+  defp cancel_expense_rates(socket), do: socket
+
   defp save(socket, operation) do
     case Ledger.apply_operation(socket.assigns.current_user, operation) do
       {:ok, _} ->
         socket
+        |> cancel_expense_rates()
         |> assign(error: nil, conflict: nil, editing: nil, edit_form: nil, repayment_form: nil)
         |> reload()
 
@@ -255,7 +303,8 @@ defmodule MoneyTrackWeb.SharedLive do
         personal: Ledger.snapshot(socket.assigns.current_user)
       )
 
-  defp start_edit(socket, nil), do: assign(socket, editing: nil, edit_form: nil)
+  defp start_edit(socket, nil),
+    do: assign(cancel_expense_rates(socket), editing: nil, edit_form: nil)
 
   defp start_edit(socket, e) do
     p = e["payload"]
@@ -275,7 +324,10 @@ defmodule MoneyTrackWeb.SharedLive do
       "creatorSplit" => p["creatorSplit"]
     }
 
-    assign(socket, editing: e["entityID"], edit_form: to_form(form, as: :shared))
+    assign(cancel_expense_rates(socket),
+      editing: e["entityID"],
+      edit_form: to_form(form, as: :shared)
+    )
   end
 
   defp op(kind, p, revision, action \\ "upsert"),
@@ -594,7 +646,9 @@ defmodule MoneyTrackWeb.SharedLive do
           label={gettext("Original creator's share")}
           options={[{gettext("All"), "all"}, {gettext("Half"), "half"}, {gettext("None"), "none"}]}
         />
-        <.button>{gettext("Save Shared Changes")}</.button>
+        <button type="submit" class="btn btn-primary" disabled={@waiting_for_rates}>
+          {if @waiting_for_rates, do: gettext("Saving…"), else: gettext("Save Shared Changes")}
+        </button>
         <button type="button" phx-click="cancel" class="btn">{gettext("Cancel")}</button>
       </.form>
       <section

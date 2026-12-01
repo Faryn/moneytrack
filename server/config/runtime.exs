@@ -43,6 +43,18 @@ end
 File.mkdir_p!(Path.dirname(database_path))
 config :moneytrack, MoneyTrack.Repo, database: database_path
 
+push_enabled = System.get_env("MONEYTRACK_PUSH_REGISTRATION_ENABLED") == "true"
+config :moneytrack, :push_registration_enabled, push_enabled
+
+if push_enabled do
+  config :moneytrack, :apns,
+    key_path: System.fetch_env!("MONEYTRACK_APNS_KEY_PATH"),
+    key_id: System.fetch_env!("MONEYTRACK_APNS_KEY_ID"),
+    team_id: System.fetch_env!("MONEYTRACK_APNS_TEAM_ID"),
+    topic: System.fetch_env!("MONEYTRACK_APNS_TOPIC"),
+    environment: System.get_env("MONEYTRACK_APNS_ENVIRONMENT", "production")
+end
+
 # config/runtime.exs is executed for all environments, including
 # during releases. It is executed after compilation and before the
 # system starts, so it is typically used to load production configuration

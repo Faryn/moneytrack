@@ -62,6 +62,25 @@ Copy rendered `activate-public.sh` and `nginx-moneytrack.conf` together to a pri
 
 The rendered IPv6 listener must match the proxy's existing explicit address. A wildcard IPv6 listener belongs to a different virtual-server group on this deployment. Readiness retries allow nginx's new workers to start before activation is declared successful.
 
+The site stores its backend URL in `$moneytrack_backend`, using the private Tailscale IP. nginx evaluates the upstream when handling a request, so it can load the site while the backend is unreachable.
+
+## Shared push notifications
+
+Install the APNs `.p8` key at `/var/lib/moneytrack/private/apns.p8` on the application VM. Use root ownership, group 10100, directory mode 0750, and file mode 0440 so the container can read it. The existing data volume exposes this path at `/data/private/apns.p8`.
+
+Set these values in the root-only runtime environment file when deploying a version with the APNs worker.
+
+```dotenv
+MONEYTRACK_APNS_KEY_PATH=/data/private/apns.p8
+MONEYTRACK_APNS_KEY_ID=YOUR_APNS_KEY_ID
+MONEYTRACK_APNS_TEAM_ID=YOUR_APPLE_TEAM_ID
+MONEYTRACK_APNS_TOPIC=pg.spendie.ios
+MONEYTRACK_APNS_ENVIRONMENT=production
+MONEYTRACK_PUSH_REGISTRATION_ENABLED=true
+```
+
+The environment and key must match the signed app. TestFlight uses production APNs. The server makes outbound HTTPS requests over HTTP/2 to Apple's push service. After deployment, enable Shared Alerts in the app and verify delivery with two TestFlight accounts on physical devices.
+
 ## Updates and recovery
 
 Create a verified backup before migrations, retain the previous image tag, stop the application for the migration window, migrate using the new image, and verify health/access after starting it. The release also applies pending migrations on startup. Do not automatically downgrade a database when rolling back an image.

@@ -832,3 +832,9 @@ msgstr "übrig"
 
 msgid "over budget"
 msgstr "über Budget"
+
+msgid "Invalid notification registration."
+msgstr "Ungültige Mitteilungsregistrierung."
+
+msgid "Shared notifications aren’t available on this server."
+msgstr "Mitteilungen für geteilte Ausgaben sind auf diesem Server nicht verfügbar."

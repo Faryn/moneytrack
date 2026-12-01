@@ -12,7 +12,8 @@ defmodule MoneyTrackWeb.BudgetLive do
      |> assign(
        page_title: gettext("Budget"),
        month: Date.beginning_of_month(Date.utc_today()),
-       conflict: nil
+       conflict: nil,
+       waiting_for_rates: false
      )
      |> reload()
      |> new_expense()
@@ -47,10 +48,27 @@ defmodule MoneyTrackWeb.BudgetLive do
   def handle_info(:ledger_changed, socket), do: {:noreply, reload(socket)}
 
   @impl true
+  def handle_async(:expense_rates, {:ok, {params, rates}}, socket) do
+    if socket.assigns.waiting_for_rates && params == socket.assigns.expense_form.params do
+      save_expense(assign(socket, waiting_for_rates: false), params, fn -> rates end)
+    else
+      {:noreply, socket}
+    end
+  end
+
+  def handle_async(:expense_rates, {:exit, {:shutdown, :cancel}}, socket), do: {:noreply, socket}
+
+  def handle_async(:expense_rates, {:exit, _reason}, socket) do
+    {:noreply, socket |> assign(waiting_for_rates: false) |> rate_error()}
+  end
+
+  @impl true
   def handle_event("month", %{"month" => month}, socket),
     do: {:noreply, push_patch(socket, to: ~p"/?#{%{month: month}}")}
 
   def handle_event("edit_expense", %{"id" => id}, socket) do
+    socket = cancel_expense_rates(socket)
+
     if Enum.any?(socket.assigns.ledger.expenses, &(&1.id == id)) &&
          MoneyTrack.Repo.get(MoneyTrack.Sharing.SharedExpense, id) do
       {:noreply, push_navigate(socket, to: ~p"/shared?#{%{expense: id}}")}
@@ -91,53 +109,27 @@ defmodule MoneyTrackWeb.BudgetLive do
     end
   end
 
-  def handle_event("expense_change", %{"expense" => params}, socket),
-    do: {:noreply, assign(socket, :expense_form, to_form(params, as: :expense))}
+  def handle_event("expense_change", %{"expense" => params}, socket) do
+    socket =
+      if params == socket.assigns.expense_form.params,
+        do: socket,
+        else: cancel_expense_rates(socket)
+
+    {:noreply, assign(socket, :expense_form, to_form(params, as: :expense))}
+  end
 
   def handle_event("cancel_expense", _, socket), do: {:noreply, new_expense(socket)}
 
+  def handle_event(
+        "save_expense",
+        %{"expense" => _},
+        %{assigns: %{waiting_for_rates: true}} = socket
+      ),
+      do: {:noreply, socket}
+
   def handle_event("save_expense", %{"expense" => params}, socket) do
     socket = assign(socket, :expense_form, to_form(params, as: :expense))
-
-    old = Enum.find(socket.assigns.ledger.expenses, &(&1.id == params["id"]))
-
-    with {:ok, cents, conversion} <-
-           MoneyTrack.Currency.from_input(
-             params["amount"],
-             params["currency"],
-             old && old.conversion
-           ),
-         {:ok, date} <- Date.from_iso8601(params["day"] || ""),
-         {revision, ""} <- Integer.parse(params["revision"] || "") do
-      payload = %{
-        "id" => params["id"],
-        "categoryID" => params["categoryID"],
-        "amount" => cents,
-        "personalShare" => cents,
-        "conversion" => conversion,
-        "kind" => params["kind"] || "expense",
-        "description" => params["description"] || "",
-        "day" => %{"year" => date.year, "month" => date.month, "day" => date.day},
-        "createdAt" => params["createdAt"]
-      }
-
-      op = operation("expense", payload, revision, params["operationID"])
-
-      {:noreply,
-       save_operation(
-         socket,
-         op,
-         share_with: if(params["kind"] == "income", do: nil, else: params["shareWith"])
-       )}
-    else
-      _ ->
-        {:noreply,
-         put_flash(
-           socket,
-           :error,
-           gettext("Enter an amount such as 78,50 or 78.50 and a valid date.")
-         )}
-    end
+    save_expense(socket, params, &MoneyTrack.Currency.cached_rates/0)
   end
 
   def handle_event("delete_expense", %{"id" => id, "revision" => rev}, socket) do
@@ -364,9 +356,69 @@ defmodule MoneyTrackWeb.BudgetLive do
     |> assign_monthly_summary()
   end
 
+  defp save_expense(socket, params, load_rates) do
+    old = Enum.find(socket.assigns.ledger.expenses, &(&1.id == params["id"]))
+
+    with {:ok, date} <- Date.from_iso8601(params["day"] || ""),
+         {revision, ""} <- Integer.parse(params["revision"] || ""),
+         {:ok, cents, conversion} <-
+           MoneyTrack.Currency.from_input(
+             params["amount"],
+             params["currency"],
+             old && old.conversion,
+             load_rates
+           ) do
+      payload = %{
+        "id" => params["id"],
+        "categoryID" => params["categoryID"],
+        "amount" => cents,
+        "personalShare" => cents,
+        "conversion" => conversion,
+        "kind" => params["kind"] || "expense",
+        "description" => params["description"] || "",
+        "day" => %{"year" => date.year, "month" => date.month, "day" => date.day},
+        "createdAt" => params["createdAt"]
+      }
+
+      op = operation("expense", payload, revision, params["operationID"])
+
+      {:noreply,
+       save_operation(
+         socket,
+         op,
+         share_with: if(params["kind"] == "income", do: nil, else: params["shareWith"])
+       )}
+    else
+      :fetch_rates ->
+        {:noreply,
+         socket
+         |> assign(waiting_for_rates: true)
+         |> start_async(:expense_rates, fn -> {params, MoneyTrack.Currency.rates()} end)}
+
+      {:error, "Exchange rates are unavailable for this currency."} ->
+        {:noreply, rate_error(socket)}
+
+      _ ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           gettext("Enter an amount such as 78,50 or 78.50 and a valid date.")
+         )}
+    end
+  end
+
+  defp rate_error(socket),
+    do: put_flash(socket, :error, gettext("Exchange rates are unavailable for this currency."))
+
+  defp cancel_expense_rates(%{assigns: %{waiting_for_rates: true}} = socket),
+    do: socket |> cancel_async(:expense_rates) |> assign(waiting_for_rates: false)
+
+  defp cancel_expense_rates(socket), do: socket
+
   defp new_expense(socket) do
     assign(
-      socket,
+      cancel_expense_rates(socket),
       :expense_form,
       to_form(
         %{
@@ -802,18 +854,18 @@ defmodule MoneyTrackWeb.BudgetLive do
             label={gettext("Date")}
             required
           />
-          <button type="submit" class="btn btn-primary" phx-disable-with={gettext("Saving…")}>{if @expense_form[
-                                                                                                    :kind
-                                                                                                  ].value ==
-                                                                                                    "income",
-                                                                                                  do:
-                                                                                                    gettext(
-                                                                                                      "Save Income"
-                                                                                                    ),
-                                                                                                  else:
-                                                                                                    gettext(
-                                                                                                      "Save Expense"
-                                                                                                    )}</button>
+          <button
+            type="submit"
+            class="btn btn-primary"
+            phx-disable-with={gettext("Saving…")}
+            disabled={@waiting_for_rates}
+          >
+            {cond do
+              @waiting_for_rates -> gettext("Saving…")
+              @expense_form[:kind].value == "income" -> gettext("Save Income")
+              true -> gettext("Save Expense")
+            end}
+          </button>
           <button type="button" class="btn btn-ghost" phx-click="cancel_expense">{gettext(
             "New Booking"
           )}</button>

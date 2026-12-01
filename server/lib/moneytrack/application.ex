@@ -25,6 +25,8 @@ defmodule MoneyTrack.Application do
     # See https://elixir.hexdocs.pm/Supervisor.html
     # for other strategies and supported options
     opts = [strategy: :one_for_one, name: MoneyTrack.Supervisor]
+    apns = Application.get_env(:moneytrack, :apns)
+    children = if apns, do: children ++ [{MoneyTrack.APNS, apns}], else: children
     Supervisor.start_link(children, opts)
   end
 

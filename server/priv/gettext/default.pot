@@ -1288,3 +1288,9 @@ msgstr ""
 #. Domain or protocol message localized at render time.
 msgid "Update Spendie to sync shared activity. Your pending changes are preserved."
 msgstr ""
+
+msgid "Invalid notification registration."
+msgstr ""
+
+msgid "Shared notifications aren’t available on this server."
+msgstr ""

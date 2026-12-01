@@ -6,9 +6,9 @@ The iOS display name is Spendie. The configured app bundle ID is `pg.spendie.ios
 
 Account → Privacy is available without signing in and reads a bundled copy of [the shared notice](../server/priv/privacy.json), so it works offline. The server renders the same source at `/privacy` without requiring authentication. Use that path on the configured central HTTPS instance for the App Store Connect privacy-policy URL; deployment identifiers remain in ignored configuration.
 
-[PrivacyInfo.xcprivacy](../ios/MoneyTrack/PrivacyInfo.xcprivacy) declares no tracking, the app-functionality collection of account identifiers, email addresses, financial records, purchase history, user-entered content and operational metadata, and the `CA92.1` UserDefaults reason for app-owned cached rates. It does not claim that connected ledger data stays solely on the device. Apple handles TestFlight diagnostics and feedback under its separate TestFlight privacy terms, linked in the notice.
+[PrivacyInfo.xcprivacy](../ios/MoneyTrack/PrivacyInfo.xcprivacy) declares no tracking, the app-functionality collection of account identifiers, email addresses, financial records, purchase history, user-entered content and operational metadata, and the `CA92.1` UserDefaults reason for app-owned preferences. For opted-in shared alerts it also declares account-linked device identifiers used for app functionality. Apple handles TestFlight diagnostics and feedback under its separate TestFlight privacy terms, linked in the notice.
 
-`ITSAppUsesNonExemptEncryption` is false: the native app uses system-provided HTTPS, Keychain and storage protection and contains no custom encryption implementation. Reassess the manifest and declaration when adding SDKs or changing data handling or cryptography.
+`ITSAppUsesNonExemptEncryption` is false: the native app uses system-provided HTTPS, Keychain, storage protection and CryptoKit AES-GCM for notification previews. Reassess the manifest and declaration when adding SDKs or changing data handling or cryptography.
 
 The bundled manifest does not fill in App Store Connect's App Privacy questionnaire. Keep those answers aligned with this notice and the manifest, and set the public privacy-policy URL after verifying that `/privacy` is deployed. Neither an archive nor an accepted upload proves that Apple's processing, privacy metadata or tester distribution is complete.
 
@@ -36,6 +36,10 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
 `SPENDIE_ARCHIVE_PATH` and `SPENDIE_EXPORT_PATH` are caller-supplied absolute paths outside the checkout. The export configuration uploads using App Store Connect, includes symbols and allows Xcode to manage build numbers. It does not restrict the binary to internal testing, allowing later external beta review. Initial distribution should be to an internal tester group. An upload being accepted is separate from Apple's processing and the build becoming available for testing.
 
 Verify the archive contains the Spendie display name and icon, `PrivacyInfo.xcprivacy`, `privacy.json`, the configured HTTPS server, and the intended bundle ID. Do not reset or remove local stores to resolve signing or upload problems.
+
+For a push-enabled build, pass `MONEYTRACK_PUSH_ENVIRONMENT=production MONEYTRACK_PUSH_ENTITLEMENTS=Configuration/Push.entitlements` when archiving. Use a provisioning profile for the explicit Spendie App ID with Push Notifications enabled. Verify the distributed app has the production `aps-environment` entitlement.
+
+Automatic signing also provisions the embedded SharedAlerts notification service extension. Check that the distributed app and extension both have the preview Keychain access group. Detailed notifications require the updated server and a refreshed registration from the new build.
 
 References: [required-reason APIs](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api), [encryption declaration](https://developer.apple.com/documentation/bundleresources/information-property-list/itsappusesnonexemptencryption), [TestFlight](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/).
 

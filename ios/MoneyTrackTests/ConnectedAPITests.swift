@@ -57,24 +57,29 @@ final class ConnectedAPITests: XCTestCase {
         try await transport.signOut(credential)
         let vault = EphemeralVault(); try vault.write(credential)
         let session = AppSession(vault: vault, transport: transport, root: aRoot)
-        try session.open()
-        try session.store!.saveExpense(amount: 5000, description: "Saved after session expired", categoryID: category, day: ExpenseDay(iso: "2026-01-15"))
+        try await session.open()
+        let expiringStore = try XCTUnwrap(session.store)
+        try await expiringStore.update {
+            try $0.saveExpense(amount: 5000, description: "Saved after session expired",
+                categoryID: category, day: ExpenseDay(iso: "2026-01-15"))
+        }
         await session.synchronize()
         let deadline = Date.now.addingTimeInterval(10)
         while !session.needsAuthentication && Date.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertTrue(session.needsAuthentication)
-        XCTAssertEqual(session.store?.pendingChanges.count, 1)
-        let preserved = try XCTUnwrap(session.store?.prepareNextOperation())
+        XCTAssertEqual(session.store?.snapshot.pendingChanges.count, 1)
+        let prepared = try await expiringStore.perform { try $0.prepareNextOperation() }
+        let preserved = try XCTUnwrap(prepared)
         try await session.signIn(server: address, username: "native-core-fixture", password: "fixture-passphrase-2026", copyLocal: false)
         let syncDeadline = Date.now.addingTimeInterval(10)
-        while (session.store?.pendingChanges.isEmpty != true || session.isSyncing) && Date.now < syncDeadline {
+        while (session.store?.snapshot.pendingChanges.isEmpty != true || session.isSyncing) && Date.now < syncDeadline {
             try await Task.sleep(for: .milliseconds(20))
         }
-        XCTAssertEqual(session.store?.pendingChanges.count, 0)
-        XCTAssertEqual(session.store?.expenses.count, 1)
-        XCTAssertEqual(session.store?.expenses.first?.amount, 5000)
+        XCTAssertEqual(session.store?.snapshot.pendingChanges.count, 0)
+        XCTAssertEqual(session.store?.snapshot.expenses.count, 1)
+        XCTAssertEqual(session.store?.snapshot.expenses.first?.amount, 5000)
         let request = try JSONDecoder().decode(WireOperation.self, from: preserved.1)
-        XCTAssertEqual(session.store?.expenses.first?.id, request.entityID)
+        XCTAssertEqual(session.store?.snapshot.expenses.first?.id, request.entityID)
         try await session.signOut()
     }
 
@@ -137,22 +142,23 @@ final class ConnectedAPITests: XCTestCase {
         let vault = EphemeralVault()
         try vault.write(first)
         let session = AppSession(vault: vault, transport: transport, root: firstRoot)
-        try session.open()
+        try await session.open()
         let store = try XCTUnwrap(session.store)
         try await waitForSync(session)
-        XCTAssertEqual(store.issues.map(\.entityID), [food])
-        XCTAssertEqual(store.pendingChanges.map(\.entityID), [food, waiting])
-        XCTAssertEqual(store.categories.first { $0.id == food }?.name, "Offline rename")
+        XCTAssertEqual(store.snapshot.issues.map(\.entityID), [food])
+        XCTAssertEqual(store.snapshot.pendingChanges.map(\.entityID), [food, waiting])
+        XCTAssertEqual(store.snapshot.categories.first { $0.id == food }?.name, "Offline rename")
         try await pump(peer, transport, second)
         XCTAssertEqual(peer.expenses.map(\.id), [independent])
 
-        try store.resolve(XCTUnwrap(store.issues.first), keepLocal: false)
+        let issue = try XCTUnwrap(store.snapshot.issues.first)
+        try await store.update { try $0.resolve(issue, keepLocal: false) }
         try await waitForSync(session)
         try await pump(peer, transport, second)
         XCTAssertEqual(Set(peer.expenses.map(\.id)), [waiting, independent])
-        XCTAssertEqual(store.categories.first { $0.id == food }?.name, "Renamed on the second device")
-        XCTAssertTrue(store.pendingChanges.isEmpty)
-        XCTAssertTrue(store.issues.isEmpty)
+        XCTAssertEqual(store.snapshot.categories.first { $0.id == food }?.name, "Renamed on the second device")
+        XCTAssertTrue(store.snapshot.pendingChanges.isEmpty)
+        XCTAssertTrue(store.snapshot.issues.isEmpty)
         try await session.signOut()
         try await transport.signOut(second)
     }

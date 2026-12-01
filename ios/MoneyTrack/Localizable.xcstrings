@@ -344,6 +344,16 @@
       },
       "extractionState": "manual"
     },
+    "Allow notifications for Spendie in Settings.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erlaube Mitteilungen für Spendie in den Einstellungen."
+          }
+        }
+      }
+    },
     "Amount": {
       "localizations": {
         "de": {
@@ -426,6 +436,16 @@
         }
       },
       "extractionState": "manual"
+    },
+    "Balance hasn’t been checked yet.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Saldo wurde noch nicht geprüft."
+          }
+        }
+      }
     },
     "Balance unavailable": {
       "localizations": {
@@ -651,6 +671,16 @@
       },
       "extractionState": "manual"
     },
+    "Checking balance…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saldo wird geprüft …"
+          }
+        }
+      }
+    },
     "Checking email verification": {
       "localizations": {
         "de": {
@@ -780,6 +810,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wende dich für Auskunft zu deinen Daten an die Spendie-Administration."
+          }
+        }
+      }
+    },
+    "Copying on-device entries…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokale Einträge werden kopiert …"
           }
         }
       }
@@ -940,6 +980,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Anmeldung fehlgeschlagen."
+          }
+        }
+      }
+    },
+    "Couldn’t refresh. Showing the saved balance.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktualisierung fehlgeschlagen. Der gespeicherte Saldo wird angezeigt."
+          }
+        }
+      }
+    },
+    "Couldn’t register for notifications.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Registrierung für Mitteilungen ist fehlgeschlagen."
           }
         }
       }
@@ -1741,6 +1801,16 @@
       },
       "extractionState": "manual"
     },
+    "Invalid notification registration.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ungültige Mitteilungsregistrierung."
+          }
+        }
+      }
+    },
     "Invalid saved conversion.": {
       "localizations": {
         "de": {
@@ -1818,6 +1888,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wenn du deine Änderungen behältst, wird die aktuelle Version dieses Geräts übertragen. Wurde sie anderswo erneut geändert, kannst du beide Versionen wieder prüfen."
+          }
+        }
+      }
+    },
+    "Last checked %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zuletzt geprüft am %@"
           }
         }
       }
@@ -2043,6 +2123,16 @@
         }
       },
       "extractionState": "manual"
+    },
+    "Notifications": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mitteilungen"
+          }
+        }
+      }
     },
     "OK": {
       "localizations": {
@@ -2340,6 +2430,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "Datenschutzhinweise nicht verfügbar"
+          }
+        }
+      }
+    },
+    "push.sharing.expense": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New shared expense"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neue geteilte Ausgabe"
+          }
+        }
+      }
+    },
+    "push.sharing.invitation": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New sharing invitation"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neue Einladung zum Teilen"
+          }
+        }
+      }
+    },
+    "push.sharing.repayment": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repayment recorded"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rückzahlung erfasst"
           }
         }
       }
@@ -2837,6 +2978,16 @@
         }
       }
     },
+    "Shared Alerts": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mitteilungen für geteilte Ausgaben"
+          }
+        }
+      }
+    },
     "Shared Details": {
       "localizations": {
         "de": {
@@ -2863,6 +3014,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gemeinsamer Verlauf"
+          }
+        }
+      }
+    },
+    "Shared notifications aren’t available on this server.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mitteilungen für geteilte Ausgaben sind auf diesem Server nicht verfügbar."
           }
         }
       }
@@ -3347,6 +3508,16 @@
         }
       }
     },
+    "This conflict changed. Review the current versions before choosing again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Konflikt hat sich geändert. Vergleiche die aktuellen Versionen, bevor du erneut auswählst."
+          }
+        }
+      }
+    },
     "This currency does not use fractional units.": {
       "localizations": {
         "de": {
@@ -3798,6 +3969,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kurse werden aktualisiert …"
+          }
+        }
+      }
+    },
+    "Use Saved Balance": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gespeicherten Saldo verwenden"
           }
         }
       }

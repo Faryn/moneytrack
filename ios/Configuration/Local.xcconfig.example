@@ -1,3 +1,6 @@
 // Copy to Local.xcconfig and set your deployed HTTPS address.
 // $() preserves the two slashes in xcconfig syntax.
 MONEYTRACK_SERVER_URL = https:/$()/app.example.invalid
+// Set both values only when the matching Apple provisioning profile is ready.
+// MONEYTRACK_PUSH_ENVIRONMENT = development
+// MONEYTRACK_PUSH_ENTITLEMENTS = Configuration/Push.entitlements

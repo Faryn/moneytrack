@@ -37,8 +37,10 @@
 		7A29A568BBACCC7D855E7D2F /* SyncPersistenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9DCB7C239F1C83B90810CF8 /* SyncPersistenceTests.swift */; };
 		7D37E06BB8998321F91A329B /* BudgetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 966B1D2A2ED6816929970A42 /* BudgetTests.swift */; };
 		7F8C9D4AAAF022D759A605B0 /* CredentialVault.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4127D011EC119EA1EBB327B3 /* CredentialVault.swift */; };
+		5816CA12C53A45F48358C70A /* SharedPush.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5F1F549A9374936B91D8C58 /* SharedPush.swift */; };
 		85026299E02422F36EB1169D /* PersonalExpenseFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4ACE58908FC563FA416D46F /* PersonalExpenseFlowTests.swift */; };
 		8E6083FAB95321EC821FB16F /* LedgerStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB3DBB58CFB035F1A22C4887 /* LedgerStore.swift */; };
+		90A37089CD234D3F851596CB /* LedgerSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = B77944CABA3C40A58FA8AEC4 /* LedgerSession.swift */; };
 		4108B1091D014649959CDF88 /* LedgerSyncStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9E56F7974004A89AFF1A0A4 /* LedgerSyncStorage.swift */; };
 		94541605735E44498DB9AD79 /* LedgerValues.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23F0A34BFCEEC6C012AD747B /* LedgerValues.swift */; };
 		98056B9C5BC4442C7805F808 /* budget-examples.json in Resources */ = {isa = PBXBuildFile; fileRef = F48E8F12AF696B8FF4F4234D /* budget-examples.json */; };
@@ -48,11 +50,17 @@
 		B6C633B5479A95CD3BFEA79C /* annual-plan-examples.json in Resources */ = {isa = PBXBuildFile; fileRef = 500D37D9CEFB6BBE3C5FEE92 /* annual-plan-examples.json */; };
 		D466982FAE4384163079F8DD /* ConnectedAnnualPlanTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF4D5B03080AADC747AE19DD /* ConnectedAnnualPlanTests.swift */; };
 		DADF884E74CAE602AEFDBB85 /* ConnectedAPITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51ADE1C3ED4594CCB2D2C27B /* ConnectedAPITests.swift */; };
+		F22B6C8739104B84A4CB334A /* SyncFaultTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504C70E4C44748F6975434E7 /* SyncFaultTests.swift */; };
 		E6730DC05E75C8778A10FB27 /* AppSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31DDEAA93AA6C770826752F3 /* AppSession.swift */; };
 		EAE34C99F7D32C190F7F7789 /* LedgerStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEF794362D27F683845B0EE6 /* LedgerStoreTests.swift */; };
 		F1D8FFBA666CE1A6A91E4FEB /* ConnectedSharingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C73FD87EBE355DF88477A0F5 /* ConnectedSharingTests.swift */; };
 		F6E93AF88F918A2243682093 /* LedgerSchema.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BCBC1AEE42C96167005F0B9 /* LedgerSchema.swift */; };
 		F6F55F7947FB4EA9518CFC65 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 01E1CD709436EF53F3406E7E /* Foundation.framework */; };
+		5931BCE3A5304EAE91C80001 /* AlertPreviewKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5931BCE3A5304EAE91C80006 /* AlertPreviewKey.swift */; };
+		5931BCE3A5304EAE91C80002 /* AlertPreviewKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5931BCE3A5304EAE91C80006 /* AlertPreviewKey.swift */; };
+		5931BCE3A5304EAE91C80003 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5931BCE3A5304EAE91C80007 /* NotificationService.swift */; };
+		5931BCE3A5304EAE91C80004 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 5931BCE3A5304EAE91C80008 /* Localizable.xcstrings */; };
+		5931BCE3A5304EAE91C80005 /* SharedAlerts.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 5931BCE3A5304EAE91C8000B /* SharedAlerts.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -70,7 +78,28 @@
 			remoteGlobalIDString = 9DFF3F1E6A8B5021AEA87608;
 			remoteInfo = MoneyTrack;
 		};
+		5931BCE3A5304EAE91C8000D /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 86C2A682C9F5C4847755E018 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 5931BCE3A5304EAE91C8000F;
+			remoteInfo = SharedAlerts;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		5931BCE3A5304EAE91C8000E /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				5931BCE3A5304EAE91C80005 /* SharedAlerts.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
         90CE11AD6A4B4B66ABF4E003 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -87,10 +116,12 @@
 		2BCBC1AEE42C96167005F0B9 /* LedgerSchema.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LedgerSchema.swift; sourceTree = "<group>"; };
 		31DDEAA93AA6C770826752F3 /* AppSession.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppSession.swift; sourceTree = "<group>"; };
 		4127D011EC119EA1EBB327B3 /* CredentialVault.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CredentialVault.swift; sourceTree = "<group>"; };
+		C5F1F549A9374936B91D8C58 /* SharedPush.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SharedPush.swift; sourceTree = "<group>"; };
 		41C8CE548411A8C2DDC495B5 /* ExpenseListView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ExpenseListView.swift; sourceTree = "<group>"; };
 		45C23CA899AFFF0B094BF437 /* SharingValues.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SharingValues.swift; sourceTree = "<group>"; };
 		500D37D9CEFB6BBE3C5FEE92 /* annual-plan-examples.json */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.json; name = "annual-plan-examples.json"; path = "../../docs/contracts/annual-plan-examples.json"; sourceTree = "<group>"; };
 		51ADE1C3ED4594CCB2D2C27B /* ConnectedAPITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ConnectedAPITests.swift; sourceTree = "<group>"; };
+		504C70E4C44748F6975434E7 /* SyncFaultTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncFaultTests.swift; sourceTree = "<group>"; };
 		61AE06257053A5A51EFB23B8 /* SharedPersistenceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SharedPersistenceTests.swift; sourceTree = "<group>"; };
 		64906528A1DEEAF020322EA3 /* MoneyTrackApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MoneyTrackApp.swift; sourceTree = "<group>"; };
 		69D57CBC197CC618034684B4 /* WholeBudgetFlowTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WholeBudgetFlowTests.swift; sourceTree = "<group>"; };
@@ -104,6 +135,7 @@
 		9B061F7D8BFEAE9EA396677B /* AppRootView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppRootView.swift; sourceTree = "<group>"; };
 		A4ACE58908FC563FA416D46F /* PersonalExpenseFlowTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PersonalExpenseFlowTests.swift; sourceTree = "<group>"; };
 		AB3DBB58CFB035F1A22C4887 /* LedgerStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LedgerStore.swift; sourceTree = "<group>"; };
+		B77944CABA3C40A58FA8AEC4 /* LedgerSession.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LedgerSession.swift; sourceTree = "<group>"; };
 		B9E56F7974004A89AFF1A0A4 /* LedgerSyncStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerSyncStorage.swift; sourceTree = "<group>"; };
 		AB61FBFB0CCD5A5AE4AC4C5C /* CommonViews.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CommonViews.swift; sourceTree = "<group>"; };
 		AF4D5B03080AADC747AE19DD /* ConnectedAnnualPlanTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ConnectedAnnualPlanTests.swift; sourceTree = "<group>"; };
@@ -122,6 +154,12 @@
 		EE33FB971431EA0B2DFF753D /* MoneyTrackUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MoneyTrackUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		F339E784417E84D1A2DBC14E /* MoneyTrack.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MoneyTrack.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		F48E8F12AF696B8FF4F4234D /* budget-examples.json */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.json; name = "budget-examples.json"; path = "../../docs/contracts/budget-examples.json"; sourceTree = "<group>"; };
+		5931BCE3A5304EAE91C80006 /* AlertPreviewKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertPreviewKey.swift; sourceTree = "<group>"; };
+		5931BCE3A5304EAE91C80007 /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
+		5931BCE3A5304EAE91C80008 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		5931BCE3A5304EAE91C80009 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		5931BCE3A5304EAE91C8000A /* SharedAlerts.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SharedAlerts.entitlements; sourceTree = "<group>"; };
+		5931BCE3A5304EAE91C8000B /* SharedAlerts.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = SharedAlerts.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -173,6 +211,7 @@
 			children = (
 				31DDEAA93AA6C770826752F3 /* AppSession.swift */,
 				4127D011EC119EA1EBB327B3 /* CredentialVault.swift */,
+				C5F1F549A9374936B91D8C58 /* SharedPush.swift */,
 				D56C78BDF7FD9A13906203B9 /* SyncTransport.swift */,
 				0ED38BC4E89A7CD35185BDAA /* SyncTypes.swift */,
 			);
@@ -195,6 +234,7 @@
 				7640264BE1F856A448048DEA /* MoneyTrack */,
 				830418BFA46FCB31704A5181 /* MoneyTrackTests */,
 				CC38D8471CC0C846A5AF4C78 /* MoneyTrackUITests */,
+				5931BCE3A5304EAE91C8000C /* SharedAlerts */,
 				4BC4E766882E99DD2A0C7975 /* Configuration */,
 			);
 			sourceTree = "<group>";
@@ -203,6 +243,7 @@
 			isa = PBXGroup;
 			children = (
 				F339E784417E84D1A2DBC14E /* MoneyTrack.app */,
+				5931BCE3A5304EAE91C8000B /* SharedAlerts.appex */,
 				B5B3A8FC69DCE767A96B7E82 /* MoneyTrackTests.xctest */,
 				EE33FB971431EA0B2DFF753D /* MoneyTrackUITests.xctest */,
 			);
@@ -234,6 +275,7 @@
 				F48E8F12AF696B8FF4F4234D /* budget-examples.json */,
 				C9DCB7C239F1C83B90810CF8 /* SyncPersistenceTests.swift */,
 				51ADE1C3ED4594CCB2D2C27B /* ConnectedAPITests.swift */,
+				504C70E4C44748F6975434E7 /* SyncFaultTests.swift */,
 				9667DE09961404D75034861B /* SharedMathTests.swift */,
 				869AAC4D1A22038D1783F9DC /* shared-expense-examples.json */,
 				7951503ED8168BBA31DE9ED4 /* settlement-examples.json */,
@@ -290,9 +332,22 @@
 			children = (
 				2BCBC1AEE42C96167005F0B9 /* LedgerSchema.swift */,
 				AB3DBB58CFB035F1A22C4887 /* LedgerStore.swift */,
+				B77944CABA3C40A58FA8AEC4 /* LedgerSession.swift */,
 				B9E56F7974004A89AFF1A0A4 /* LedgerSyncStorage.swift */,
 			);
 			path = Persistence;
+			sourceTree = "<group>";
+		};
+		5931BCE3A5304EAE91C8000C /* SharedAlerts */ = {
+			isa = PBXGroup;
+			children = (
+				5931BCE3A5304EAE91C80007 /* NotificationService.swift */,
+				5931BCE3A5304EAE91C80006 /* AlertPreviewKey.swift */,
+				5931BCE3A5304EAE91C80008 /* Localizable.xcstrings */,
+				5931BCE3A5304EAE91C80009 /* Info.plist */,
+				5931BCE3A5304EAE91C8000A /* SharedAlerts.entitlements */,
+			);
+			path = SharedAlerts;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -341,15 +396,31 @@
 				BABE4DC0786D519235F12116 /* Sources */,
 				F835300D7305D0C9E61F9D4E /* Frameworks */,
 				230A0611E71D732356249F7B /* Resources */,
+				5931BCE3A5304EAE91C8000E /* Embed App Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				5931BCE3A5304EAE91C80012 /* PBXTargetDependency */,
 			);
 			name = MoneyTrack;
 			productName = MoneyTrack;
 			productReference = F339E784417E84D1A2DBC14E /* MoneyTrack.app */;
 			productType = "com.apple.product-type.application";
+		};
+		5931BCE3A5304EAE91C8000F /* SharedAlerts */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5931BCE3A5304EAE91C80013 /* Build configuration list for PBXNativeTarget "SharedAlerts" */;
+			buildPhases = (
+				5931BCE3A5304EAE91C80010 /* Sources */,
+				5931BCE3A5304EAE91C80011 /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = SharedAlerts;
+			productName = SharedAlerts;
+			productReference = 5931BCE3A5304EAE91C8000B /* SharedAlerts.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -388,6 +459,7 @@
 			projectRoot = "";
 			targets = (
 				9DFF3F1E6A8B5021AEA87608 /* MoneyTrack */,
+				5931BCE3A5304EAE91C8000F /* SharedAlerts */,
 				628238D6F72DDA75278F8E3C /* MoneyTrackTests */,
 				704B5DF0E893E53353E3684B /* MoneyTrackUITests */,
 			);
@@ -425,6 +497,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		5931BCE3A5304EAE91C80011 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5931BCE3A5304EAE91C80004 /* Localizable.xcstrings in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -446,6 +526,7 @@
 				EAE34C99F7D32C190F7F7789 /* LedgerStoreTests.swift in Sources */,
 				7A29A568BBACCC7D855E7D2F /* SyncPersistenceTests.swift in Sources */,
 				DADF884E74CAE602AEFDBB85 /* ConnectedAPITests.swift in Sources */,
+				F22B6C8739104B84A4CB334A /* SyncFaultTests.swift in Sources */,
 				7122735FACEF859E97B3A79F /* SharedMathTests.swift in Sources */,
 				F1D8FFBA666CE1A6A91E4FEB /* ConnectedSharingTests.swift in Sources */,
 				3BD141D76056A93B8592B3C1 /* SharedPersistenceTests.swift in Sources */,
@@ -463,6 +544,7 @@
 				94541605735E44498DB9AD79 /* LedgerValues.swift in Sources */,
 				F6E93AF88F918A2243682093 /* LedgerSchema.swift in Sources */,
 				8E6083FAB95321EC821FB16F /* LedgerStore.swift in Sources */,
+				90A37089CD234D3F851596CB /* LedgerSession.swift in Sources */,
 				4108B1091D014649959CDF88 /* LedgerSyncStorage.swift in Sources */,
 				3858077738CE2E0668B6E263 /* AppRootView.swift in Sources */,
 				6F0FE8ACB6FF1C72B447FDE9 /* CommonViews.swift in Sources */,
@@ -471,6 +553,8 @@
 				6684CBD514F8B4D314FC14AB /* YearlyPlanView.swift in Sources */,
 				E6730DC05E75C8778A10FB27 /* AppSession.swift in Sources */,
 				7F8C9D4AAAF022D759A605B0 /* CredentialVault.swift in Sources */,
+				5931BCE3A5304EAE91C80001 /* AlertPreviewKey.swift in Sources */,
+				5816CA12C53A45F48358C70A /* SharedPush.swift in Sources */,
 				B28F3D650BB1E90AFEFB6A5F /* SyncTransport.swift in Sources */,
 				4206C8F5270C4A6182A796CC /* SyncTypes.swift in Sources */,
 				3F9454FDB9B5D6A22F3F39D6 /* AccountView.swift in Sources */,
@@ -480,6 +564,15 @@
 				308597FAE8876655016E85F2 /* SharingValues.swift in Sources */,
 				59D973ABFECEC2514D1B0C41 /* SharedViews.swift in Sources */,
 				AA4459096F3C1407C1867DFC /* AnnualBudgetPlan.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5931BCE3A5304EAE91C80010 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5931BCE3A5304EAE91C80003 /* NotificationService.swift in Sources */,
+				5931BCE3A5304EAE91C80002 /* AlertPreviewKey.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -498,6 +591,11 @@
 			target = 9DFF3F1E6A8B5021AEA87608 /* MoneyTrack */;
 			targetProxy = DBA01477DB784115E8AFF53A /* PBXContainerItemProxy */;
 		};
+		5931BCE3A5304EAE91C80012 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 5931BCE3A5304EAE91C8000F /* SharedAlerts */;
+			targetProxy = 5931BCE3A5304EAE91C8000D /* PBXContainerItemProxy */;
+		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
@@ -510,7 +608,6 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 6;
 				DEVELOPMENT_TEAM = 8CV5377K4H;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -524,7 +621,6 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.2.2;
 				PRODUCT_BUNDLE_IDENTIFIER = pg.spendie.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -549,7 +645,6 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 6;
 				DEVELOPMENT_TEAM = 8CV5377K4H;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -563,7 +658,6 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.2.2;
 				PRODUCT_BUNDLE_IDENTIFIER = pg.spendie.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -600,6 +694,8 @@
 		70E551142FAFE330B8DA1638 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CURRENT_PROJECT_VERSION = 8;
+				MARKETING_VERSION = 0.2.2;
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -683,6 +779,8 @@
 		BCEFE18C0AF64B4189B4FB37 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CURRENT_PROJECT_VERSION = 8;
+				MARKETING_VERSION = 0.2.2;
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -771,6 +869,42 @@
 			};
 			name = Debug;
 		};
+		5931BCE3A5304EAE91C80014 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = SharedAlerts/SharedAlerts.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 8CV5377K4H;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = SharedAlerts/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = pg.spendie.ios.SharedAlerts;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		5931BCE3A5304EAE91C80015 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = SharedAlerts/SharedAlerts.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 8CV5377K4H;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = SharedAlerts/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = pg.spendie.ios.SharedAlerts;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -806,6 +940,15 @@
 			buildConfigurations = (
 				A4A3FD685CFF24544AA0BFAF /* Release */,
 				6F2187E610AC197F054102B4 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5931BCE3A5304EAE91C80013 /* Build configuration list for PBXNativeTarget "SharedAlerts" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5931BCE3A5304EAE91C80014 /* Debug */,
+				5931BCE3A5304EAE91C80015 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

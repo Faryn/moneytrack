@@ -71,7 +71,7 @@ struct SessionCredential: Codable, Equatable, Sendable {
 }
 
 enum ConnectionError: LocalizedError {
-    case invalidServer, unauthorized, invalidData, invalidCursor, notEmpty, rejected(String)
+    case invalidServer, unauthorized, invalidData, invalidCursor, notEmpty, unavailable, rejected(String)
     var errorDescription: String? {
         switch self {
         case .invalidServer: String(localized: "Enter an HTTPS server address. Local HTTP is available only in development.")
@@ -79,6 +79,7 @@ enum ConnectionError: LocalizedError {
         case .invalidData: String(localized: "The server returned incompatible data. Your local changes are preserved.")
         case .invalidCursor: String(localized: "Synchronization needs to catch up again. Your local changes are preserved.")
         case .notEmpty: String(localized: "This account already has entries. Sign in with copying turned off to keep the two sets separate.")
+        case .unavailable: String(localized: "The server is unavailable. Your local changes are preserved.")
         case .rejected(let message): Bundle.main.localizedString(forKey: message, value: message, table: nil)
         }
     }

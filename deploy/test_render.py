@@ -23,6 +23,8 @@ class PrivateDeploymentTests(unittest.TestCase):
             nginx = (pathlib.Path(directory) / "nginx-moneytrack.conf").read_text()
             self.assertIn("server_name app.example.invalid;", nginx)
             self.assertIn("listen [2001:db8::10]:443 ssl;", nginx)
+            self.assertIn(f"set $moneytrack_backend http://{self.config['APP_IP']}:4018;", nginx)
+            self.assertIn("proxy_pass $moneytrack_backend;", nginx)
 
     def test_invalid_host_and_address_settings_are_rejected(self):
         for key, value in [("PUBLIC_HOST", "bad;hostname"), ("APP_IP", "not-an-ip"),

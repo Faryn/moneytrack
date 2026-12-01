@@ -33,7 +33,8 @@
       "title": "Was beim Teilen sichtbar wird",
       "paragraphs": [
         "Mit der ersten angenommenen Einladung entsteht eine Verbindung zum Teilen. Beide Konten sehen geteilte Ausgaben, die zahlende Person, die Aufteilung, den Änderungs- und Löschverlauf und erfasste Rückzahlungen. Beide können geteilte Ausgaben bearbeiten. Deine Kategoriezuordnungen und Budgets bleiben privat.",
-        "Wenn der E-Mail-Versand aktiviert ist, verarbeitet der eingerichtete E-Mail-Dienst Bestätigungsnachrichten und Einladungen einschließlich Empfängeradresse und Nachrichteninhalt."
+        "Wenn der E-Mail-Versand aktiviert ist, verarbeitet der eingerichtete E-Mail-Dienst Bestätigungsnachrichten und Einladungen einschließlich Empfängeradresse und Nachrichteninhalt.",
+        "Wenn du Mitteilungen für geteilte Ausgaben aktivierst, speichert Spendie für das angemeldete Gerät ein Apple-Push-Token, um Mitteilungen über den Apple Push Notification Service zuzustellen. Unterstützte Geräte registrieren zudem einen Schlüssel für die Vorschau. Spendie verschlüsselt den Kontonamen und gegebenenfalls den Betrag für dieses Gerät, bevor die Mitteilung über Apple gesendet wird. Das Gerät kann diese Details entsprechend seinen Einstellungen für Mitteilungsvorschauen anzeigen. Mitteilungen enthalten keine Ausgabenbeschreibungen. Die Registrierung läuft ohne Erneuerung nach sieben Tagen ab. Der Server entfernt sie, wenn er deine Abmeldung verarbeitet oder du die Mitteilungen in Spendie ausschaltest."
       ]
     },
     {

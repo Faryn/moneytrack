@@ -27,3 +27,4 @@ Real deployment identifiers are intentionally omitted; [ADR 0016](0016-private-c
 | [0019](0019-personal-income-bookings.md) | Accepted | Personal income, budget-neutral reporting, sync v5 and SwiftData V6; complete CSV booking import |
 | [0020](0020-category-archiving.md) | Accepted implementation | Archive unused categories with synchronized visibility and retained history |
 | [0021](0021-allocate-the-full-budget.md) | Accepted | Full allocation goal with unallocated money and unbudgeted spending shown separately |
+| [0022](0022-shared-expense-push-notifications.md) | Implemented | Optional shared-expense alerts, authenticated device registration, and durable APNs delivery |

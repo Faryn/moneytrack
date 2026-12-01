@@ -43,44 +43,50 @@ private struct SharedActivityRow: View {
 }
 
 struct SharedHomeView: View {
-    @Environment(LedgerStore.self) private var store
+    @Environment(LedgerSession.self) private var store
     @Environment(AppSession.self) private var app
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var error: String?
+    @State private var accepting: Set<UUID> = []
     var body: some View {
         List {
             if app.credential == nil {
                 ContentUnavailableView("Sign in to share", systemImage: "person.2", description: Text("Sign in from Account to share expenses."))
             } else {
-                if !store.issues.isEmpty {
+                if !store.snapshot.issues.isEmpty {
                     Section { NavigationLink("Review changes") { SyncReviewList() } }
                 }
-                if store.pendingChanges.contains(where: { ["shared_expense", "shared_assignment", "repayment"].contains($0.entity) }) {
+                if store.snapshot.pendingChanges.contains(where: { ["shared_expense", "shared_assignment", "repayment"].contains($0.entity) }) {
                     Section {
                         Label("Waiting to sync", systemImage: "arrow.triangle.2.circlepath")
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
-                if !store.invitations.isEmpty {
+                if !store.snapshot.invitations.isEmpty {
                     Section("Invitations") {
-                        ForEach(store.invitations) { invitation in
+                        ForEach(store.snapshot.invitations) { invitation in
                             VStack(alignment: .leading, spacing: 10) {
                                 Text(SharedDisplay.person(invitation.senderName)).font(.body.weight(.medium))
                                 Text("Accept once for current and future sharing.").font(.subheadline).foregroundStyle(.secondary)
                                 Button("Accept invitation") {
-                                    do { try store.acceptInvitation(invitation) } catch { self.error = error.localizedDescription }
+                                    guard accepting.insert(invitation.id).inserted else { return }
+                                    Task {
+                                        defer { accepting.remove(invitation.id) }
+                                        do { try await store.update { try $0.acceptInvitation(invitation) } }
+                                        catch { self.error = error.localizedDescription }
+                                    }
                                 }
                                 .buttonStyle(.borderedProminent).controlSize(.small)
                                 .tint(Color("ProminentAction"))
-                                .disabled(store.pendingChanges.contains { $0.entity == "shared_expense" && $0.entityID == invitation.id })
+                                .disabled(accepting.contains(invitation.id) || store.snapshot.pendingChanges.contains { $0.entity == "shared_expense" && $0.entityID == invitation.id })
                                 .accessibilityIdentifier("sharing.accept.\(invitation.id)")
                             }.padding(.vertical, 4)
                         }
                     }
                 }
-                if !store.sharingConnections.isEmpty {
-                    Section("People") {
-                        ForEach(store.sharingConnections) { connection in
+                if !store.snapshot.sharingConnections.isEmpty {
+                    Section {
+                        ForEach(store.snapshot.sharingConnections) { connection in
                             NavigationLink {
                                 SharedPersonView(connection: connection)
                             } label: {
@@ -91,15 +97,17 @@ struct SharedHomeView: View {
                                     Text(SharedDisplay.person(connection.otherName))
                                         .font(.body.weight(.medium)).foregroundStyle(ListRowForeground(.primary))
                                     if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-                                    SharedBalanceLabel(balance: try? store.sharedBalance(connection.id),
+                                    SharedBalanceLabel(balance: try? store.snapshot.sharedBalance(connection.id),
                                                        alignment: typeSize.isAccessibilitySize ? .leading : .trailing)
                                 }.padding(.vertical, 4)
                             }
                             .accessibilityIdentifier("sharing.person.\(connection.otherName)")
                         }
+                    } header: { Text("People") } footer: {
+                        BalanceLastChecked(date: app.lastBalanceCheck)
                     }
                 }
-                let pending = store.sharedExpenses.filter { $0.status == "pending" && !$0.deleted }
+                let pending = store.snapshot.sharedExpenses.filter { $0.status == "pending" && !$0.deleted }
                 if !pending.isEmpty {
                     Section {
                         ForEach(pending) { value in
@@ -115,17 +123,32 @@ struct SharedHomeView: View {
                         Text("Your share already counts in your budget.")
                     }
                 }
-                if store.sharingConnections.isEmpty && pending.isEmpty && store.invitations.isEmpty {
+                if store.snapshot.sharingConnections.isEmpty && pending.isEmpty && store.snapshot.invitations.isEmpty {
                     ContentUnavailableView("No shared expenses", systemImage: "person.2", description: Text("Share a saved expense to connect with someone. Verify your email in Account to receive invitations."))
                 }
             }
         }
         .listStyle(.insetGrouped)
         .navigationTitle("Shared")
-        .refreshable { await app.synchronize() }
+        .refreshable {
+            await app.refreshSharedBalances()
+            Task { await app.synchronize() }
+        }
         .alert("Couldn't Accept Invitation", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(error ?? "") }
+    }
+}
+
+private struct BalanceLastChecked: View {
+    let date: Date?
+
+    var body: some View {
+        Group {
+            if let date { Text("Last checked \(date.formatted(date: .abbreviated, time: .shortened))") }
+            else { Text("Balance hasn’t been checked yet.") }
+        }
+        .accessibilityIdentifier("sharing.last-checked")
     }
 }
 
@@ -155,11 +178,11 @@ struct SharedBalanceLabel: View {
 }
 
 struct SharedPersonView: View {
-    @Environment(LedgerStore.self) private var store
+    @Environment(LedgerSession.self) private var store
     @Environment(AppSession.self) private var app
     let connection: SharingConnection
     @State private var settling = false
-    private var balance: Int64? { try? store.sharedBalance(connection.id) }
+    private var balance: Int64? { try? store.snapshot.sharedBalance(connection.id) }
     private var name: String { SharedDisplay.person(connection.otherName) }
     var body: some View {
         List {
@@ -172,13 +195,14 @@ struct SharedPersonView: View {
                         .disabled(balance == nil || balance == 0)
                         .accessibilityIdentifier("sharing.settle")
                 }.padding(.vertical, 8)
-                if !store.issues.isEmpty { NavigationLink("Review changes") { SyncReviewList() } }
+                if !store.snapshot.issues.isEmpty { NavigationLink("Review changes") { SyncReviewList() } }
             } footer: {
-                if store.pendingChanges.contains(where: { ["shared_expense", "shared_assignment", "repayment"].contains($0.entity) }) {
+                BalanceLastChecked(date: app.lastBalanceCheck)
+                if store.snapshot.pendingChanges.contains(where: { ["shared_expense", "shared_assignment", "repayment"].contains($0.entity) }) {
                     Text("Includes changes waiting to sync.").accessibilityIdentifier("sharing.pending")
                 }
             }
-            let expenses = store.sharedExpenses.filter { $0.connection?.id == connection.id }.sorted { $0.day > $1.day }
+            let expenses = store.snapshot.sharedExpenses.filter { $0.connection?.id == connection.id }.sorted { $0.day > $1.day }
             if !expenses.isEmpty {
                 Section("Expenses") {
                     ForEach(expenses) { value in
@@ -191,7 +215,7 @@ struct SharedPersonView: View {
                     }
                 }
             }
-            let repayments = store.repayments.filter { $0.connectionID == connection.id }
+            let repayments = store.snapshot.repayments.filter { $0.connectionID == connection.id }
             if !repayments.isEmpty {
                 Section("Repayments") {
                     ForEach(repayments) { value in
@@ -208,13 +232,16 @@ struct SharedPersonView: View {
         .listStyle(.insetGrouped)
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await app.synchronize() }
+        .refreshable {
+            await app.refreshSharedBalances()
+            Task { await app.synchronize() }
+        }
         .sheet(isPresented: $settling) { NavigationStack { SettleUpForm(connection: connection) } }
     }
 }
 
 struct ShareExpenseForm: View {
-    @Environment(LedgerStore.self) private var store
+    @Environment(LedgerSession.self) private var store
     @Environment(AppSession.self) private var app
     @Environment(\.dismiss) private var dismiss
     let expense: ExpenseValue
@@ -223,14 +250,15 @@ struct ShareExpenseForm: View {
     @State private var paidByUser = true
     @State private var split: PersonalSplit = .half
     @State private var error: String?
-    private var connection: SharingConnection? { store.sharingConnections.first { $0.id == connectionID } }
+    @State private var saving = false
+    private var connection: SharingConnection? { store.snapshot.sharingConnections.first { $0.id == connectionID } }
     var body: some View {
         Form {
             Section("Share With") {
-                if !store.sharingConnections.isEmpty {
+                if !store.snapshot.sharingConnections.isEmpty {
                     Picker("Person", selection: $connectionID) {
                         Text("Invite by email").tag(UUID?.none)
-                        ForEach(store.sharingConnections) { c in Text(SharedDisplay.person(c.otherName)).tag(Optional(c.id)) }
+                        ForEach(store.snapshot.sharingConnections) { c in Text(SharedDisplay.person(c.otherName)).tag(Optional(c.id)) }
                     }
                 }
                 if connection == nil {
@@ -252,18 +280,27 @@ struct ShareExpenseForm: View {
                 } footer: { Text("Your proposed share counts in the expense's original month immediately. A new person must accept before shared access starts.") }
             }
         }
+        .disabled(saving)
+        .interactiveDismissDisabled(saving)
         .navigationTitle("Share Expense")
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(saving) }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Share") {
-                    do {
-                        guard let account = app.credential else { throw ConnectionError.unauthorized }
-                        try store.shareExpense(expense.id, viewerID: account.userID, username: account.username,
-                            email: email, connection: connection, paidByUser: paidByUser, split: split)
-                        dismiss()
-                    } catch { self.error = error.localizedDescription }
-                }.disabled(app.credential == nil || (connection == nil && !email.contains("@")))
+                    guard !saving, let account = app.credential else { return }
+                    let id = expense.id, email = email, connection = connection, paid = paidByUser, split = split
+                    saving = true
+                    Task {
+                        defer { saving = false }
+                        do {
+                            try await store.update {
+                                try $0.shareExpense(id, viewerID: account.userID, username: account.username,
+                                    email: email, connection: connection, paidByUser: paid, split: split)
+                            }
+                            dismiss()
+                        } catch { self.error = error.localizedDescription }
+                    }
+                }.disabled(saving || app.credential == nil || (connection == nil && !email.contains("@")))
                     .accessibilityIdentifier("sharing.save")
             }
         }
@@ -274,7 +311,7 @@ struct ShareExpenseForm: View {
 }
 
 struct SharedExpenseEditor: View {
-    @Environment(LedgerStore.self) private var store
+    @Environment(LedgerSession.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var original: SharedExpenseValue
     @State private var amount: String
@@ -284,6 +321,7 @@ struct SharedExpenseEditor: View {
     @State private var paidByUser: Bool
     @State private var split: PersonalSplit
     @State private var error: String?
+    @State private var saving = false
     @State private var rates = ExchangeRates.shared
     init(value: SharedExpenseValue) {
         _original = State(initialValue: value); _amount = State(initialValue: value.conversion.map { CurrencyConversion.input($0.originalAmount, currency: $0.originalCurrency) } ?? Money.input(value.amount)); _description = State(initialValue: value.description)
@@ -305,27 +343,43 @@ struct SharedExpenseEditor: View {
                     LabeledContent("In euros", value: Money.format(euroAmount))
                     Text("ECB · \(converted.rateDate)").font(.caption)
                 }
+                if let currency = original.conversion?.originalCurrency, rates.snapshot?.rates[currency] == nil {
+                    if let message = rates.message { Text(message).font(.callout) }
+                    Button(rates.loading ? "Updating rates…" : "Refresh Rates") { Task { await rates.refresh() } }
+                        .disabled(rates.loading)
+                }
                 TextField("Description", text: $description).accessibilityIdentifier("shared-edit.description")
                 DatePicker("Date", selection: $date, displayedComponents: .date)
                 Picker("Paid by", selection: $paidByUser) { Text("You").tag(true); Text(SharedDisplay.person(original.otherName)).tag(false) }
                 Picker(String(localized: "Your share"), selection: $split) { ForEach(PersonalSplit.allCases, id: \.self) { Text($0.title).tag($0) } }
             } header: { Text("Shared Details") } footer: { Text("Both people can see these changes and their history.") }
             Section {
-                Picker("Your category", selection: $categoryID) { ForEach(store.activeCategories) { Text(store.displayName(for: $0, year: ExpenseDay(date: date).year)).tag($0.id) } }
+                Picker("Your category", selection: $categoryID) { ForEach(store.snapshot.activeCategories) { Text(store.snapshot.displayName(for: $0, year: ExpenseDay(date: date).year)).tag($0.id) } }
             } footer: { Text("Only you can see or change your category.") }
         }
         .task { if original.conversion != nil { await rates.refresh() } }
+        .disabled(saving)
+        .interactiveDismissDisabled(saving)
         .navigationTitle("Edit Shared Expense")
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(saving) }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") {
-                    do {
-                        try store.editSharedExpense(original, amount: euroAmount!, description: description,
-                            categoryID: categoryID, day: ExpenseDay(date: date), paidByUser: paidByUser, ownSplit: split, conversion: converted)
-                        dismiss()
-                    } catch { self.error = error.localizedDescription }
-                }.disabled(euroAmount == nil).accessibilityIdentifier("shared-edit.save")
+                    guard !saving, let euroAmount else { return }
+                    let original = original, text = description, category = categoryID, day = ExpenseDay(date: date)
+                    let paid = paidByUser, split = split, converted = converted
+                    saving = true
+                    Task {
+                        defer { saving = false }
+                        do {
+                            try await store.update {
+                                try $0.editSharedExpense(original, amount: euroAmount, description: text,
+                                    categoryID: category, day: day, paidByUser: paid, ownSplit: split, conversion: converted)
+                            }
+                            dismiss()
+                        } catch { self.error = error.localizedDescription }
+                    }
+                }.disabled(saving || euroAmount == nil).accessibilityIdentifier("shared-edit.save")
             }
         }
         .alert("Couldn't Save", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("OK", role: .cancel) {} } message: { Text(error ?? "") }
@@ -333,19 +387,26 @@ struct SharedExpenseEditor: View {
 }
 
 struct SettleUpForm: View {
-    @Environment(LedgerStore.self) private var store
+    @Environment(LedgerSession.self) private var store
     @Environment(AppSession.self) private var app
     @Environment(\.dismiss) private var dismiss
     let connection: SharingConnection
     @State private var amount = ""
     @State private var date = Date.now
     @State private var confirmedBalance: Int64?
+    @State private var checkingBalance = true
+    @State private var usedSavedBalance = false
+    @State private var savedBalanceCheckedAt: Date?
     @State private var error: String?
+    @State private var saving = false
     @FocusState private var focused: Bool
     private var parsed: Int64? { try? Money.parse(amount) }
     var body: some View {
         Form {
-            if let balance = confirmedBalance {
+            if checkingBalance {
+                ProgressView("Checking balance…")
+                Button("Use Saved Balance") { prefillBalance(verified: false) }
+            } else if let balance = confirmedBalance, balance != 0 {
                 Section {
                     LabeledContent("Payment", value: balance < 0 ? String(localized: "You paid \(SharedDisplay.person(connection.otherName))") : String(localized: "\(SharedDisplay.person(connection.otherName)) paid you"))
                     CurrencyField(title: String(localized: "Amount"), text: $amount, identifier: "settle.amount", focus: $focused)
@@ -354,32 +415,61 @@ struct SettleUpForm: View {
                 if let parsed, parsed <= abs(balance) {
                     Section("After recording") { SharedBalanceLabel(balance: balance + (balance < 0 ? parsed : -parsed)) }
                 }
+            } else {
+                SharedBalanceLabel(balance: confirmedBalance)
+            }
+            if !checkingBalance && usedSavedBalance {
+                Section {
+                    Text("Couldn’t refresh. Showing the saved balance.")
+                    BalanceLastChecked(date: savedBalanceCheckedAt)
+                }.font(.footnote).foregroundStyle(.secondary)
             }
         }
+        .disabled(saving)
+        .interactiveDismissDisabled(saving)
         .navigationTitle("Settle Up")
-        .onAppear {
-            confirmedBalance = try? store.sharedBalance(connection.id)
-            if let balance = confirmedBalance { amount = Money.input(abs(balance)) }
-            date = store.today
+        .task {
+            guard checkingBalance else { return }
+            let verified = await app.refreshSharedBalances()
+            guard !Task.isCancelled else { return }
+            prefillBalance(verified: verified)
         }
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(saving) }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Record Repayment") {
-                    do {
-                        guard let account = app.credential, try store.sharedBalance(connection.id) == confirmedBalance else {
-                            throw ConnectionError.rejected(String(localized: "The balance changed. Close this form and review it before recording."))
-                        }
-                        try store.recordRepayment(connection: connection, viewerID: account.userID, username: account.username,
-                            amount: Money.parse(amount), day: ExpenseDay(date: date))
-                        dismiss()
-                    } catch { self.error = error.localizedDescription }
+                    guard !saving, let parsed, let account = app.credential else { return }
+                    let connection = connection, day = ExpenseDay(date: date), confirmed = confirmedBalance
+                    saving = true
+                    Task {
+                        defer { saving = false }
+                        do {
+                            try await store.update {
+                                guard try $0.sharedBalance(connection.id) == confirmed else {
+                                    throw ConnectionError.rejected(String(localized: "The balance changed. Close this form and review it before recording."))
+                                }
+                                try $0.recordRepayment(connection: connection, viewerID: account.userID,
+                                    username: account.username, amount: parsed, day: day)
+                            }
+                            dismiss()
+                        } catch { self.error = error.localizedDescription }
+                    }
                 }
-                .disabled(parsed == nil || confirmedBalance == nil || parsed! > abs(confirmedBalance!) || confirmedBalance == 0)
+                .disabled(saving || parsed == nil || confirmedBalance == nil || parsed! > abs(confirmedBalance!) || confirmedBalance == 0)
                 .accessibilityIdentifier("settle.save")
             }
             ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { focused = false } }
         }
         .alert("Couldn't Record Repayment", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("OK", role: .cancel) {} } message: { Text(error ?? "") }
+    }
+
+    private func prefillBalance(verified: Bool) {
+        guard checkingBalance else { return }
+        confirmedBalance = try? store.snapshot.sharedBalance(connection.id)
+        if let balance = confirmedBalance { amount = Money.input(abs(balance)) }
+        date = store.today
+        savedBalanceCheckedAt = app.lastBalanceCheck
+        usedSavedBalance = !verified
+        checkingBalance = false
     }
 }

@@ -3,7 +3,6 @@ import SwiftData
 
 /// Persistence for the outbox, sync cursor, and server revisions.
 /// LedgerStore owns saves and rollbacks for this shared context.
-@MainActor
 struct LedgerSyncStorage {
     private let context: ModelContext
 
@@ -17,10 +16,9 @@ struct LedgerSyncStorage {
         encoder.outputFormatting = [.sortedKeys]
         let value = PendingChangeValue(id: UUID(), entityID: id, entity: entity, action: action,
                                        sequence: sequence, payload: try encoder.encode(payload))
-        let prior = try context.fetch(FetchDescriptor<PendingChangeRecord>()).contains {
-            ($0.entityKind == entity || (entity == "shared_assignment" && $0.entityKind == "shared_expense")) && $0.entityID == id
-        }
-        let base = prior ? nil : try remoteState(entity, id)?.revision ?? 0
+        let dependency = entity == "shared_assignment" ? "shared_expense" : entity
+        let prior = try firstPendingChange(entity, id, including: dependency)
+        let base = prior == nil ? try remoteState(entity, id)?.revision ?? 0 : nil
         context.insert(LedgerSchemaV2.OperationState(id: value.id, baseRevision: base))
         context.insert(PendingChangeRecord(value))
         return value
@@ -31,7 +29,8 @@ struct LedgerSyncStorage {
         if pending.entity == "shared_expense", case .object(var fields) = payload,
            fields["command"] == .string("share") {
             if fields["sourceRevision"] == nil {
-                guard let row = try context.fetch(FetchDescriptor<LedgerSchemaV3.SharedRecord>()).first(where: { $0.key == RemoteRecord.key("source_ack", pending.entityID) }),
+                let key = RemoteRecord.key("source_ack", pending.entityID)
+                guard let row = try context.fetch(FetchDescriptor<LedgerSchemaV3.SharedRecord>(predicate: #Predicate { $0.key == key })).first,
                       case .object(let ack) = try JSONDecoder().decode(JSONValue.self, from: row.data),
                       ack["operationID"] == fields["sourceOperationID"], let revision = ack["revision"] else { throw ConnectionError.invalidData }
                 fields["sourceRevision"] = revision
@@ -57,14 +56,25 @@ struct LedgerSyncStorage {
     }
 
     func advanceDependentBase(after acknowledged: PendingChangeValue, revision: Int64) throws -> Bool {
-        let remaining = try pendingRecords().first {
-            $0.entityKind == acknowledged.entity && $0.entityID == acknowledged.entityID
-        }
-        guard let remaining else { return false }
+        guard let remaining = try firstPendingChange(acknowledged.entity, acknowledged.entityID) else { return false }
         let state = try stateForWrite(remaining.id, initialBase: nil)
         // A dependent edit uses our acknowledged revision, even if a newer peer revision exists.
         if state.baseRevision == nil { state.baseRevision = revision }
         return true
+    }
+
+    func hasPendingChange(_ entity: String, _ id: UUID) throws -> Bool {
+        try firstPendingChange(entity, id) != nil
+    }
+
+    private func firstPendingChange(_ entity: String, _ id: UUID, including dependency: String? = nil) throws -> PendingChangeRecord? {
+        let alternative = dependency ?? entity
+        // Fetch the matching rows so SwiftData can account for deletions in this transaction before we take the first.
+        let request = FetchDescriptor<PendingChangeRecord>(
+            predicate: #Predicate { $0.entityID == id && ($0.entityKind == entity || $0.entityKind == alternative) },
+            sortBy: [SortDescriptor(\.sequence)]
+        )
+        return try context.fetch(request).first
     }
 
     func pendingRecords() throws -> [PendingChangeRecord] {
@@ -76,21 +86,32 @@ struct LedgerSyncStorage {
     }
 
     func issues() throws -> [SyncIssue] {
-        try context.fetch(FetchDescriptor<LedgerSchemaV2.OperationState>()).compactMap {
-            try $0.issueData.map { try JSONDecoder().decode(SyncIssue.self, from: $0) }
+        let decoder = JSONDecoder()
+        let request = FetchDescriptor<LedgerSchemaV2.OperationState>(predicate: #Predicate { $0.issueData != nil })
+        return try context.fetch(request).compactMap { state in
+            guard let data = state.issueData else { return nil }
+            let issue = try decoder.decode(SyncIssue.self, from: data)
+            guard let current = issue.current, let saved = try remoteState(current.entity, current.entityID),
+                  saved.revision > current.revision else { return issue }
+            return SyncIssue(id: issue.id, entity: issue.entity, entityID: issue.entityID, message: issue.message,
+                current: try decoder.decode(RemoteRecord.self, from: saved.data))
         }
     }
 
     func replaceSequence(_ id: UUID, with sequence: Int64, base: Int64) throws {
-        try context.fetch(FetchDescriptor<PendingChangeRecord>()).first(where: { $0.id == id })?.sequence = sequence
+        try pendingOperation(id)?.sequence = sequence
         try operationState(id)?.baseRevision = base
     }
     func removeOperation(_ id: UUID) throws {
-        if let value = try context.fetch(FetchDescriptor<PendingChangeRecord>()).first(where: { $0.id == id }) { context.delete(value) }
+        if let value = try pendingOperation(id) { context.delete(value) }
         if let value = try operationState(id) { context.delete(value) }
     }
+    private func pendingOperation(_ id: UUID) throws -> PendingChangeRecord? {
+        try context.fetch(FetchDescriptor<PendingChangeRecord>(predicate: #Predicate { $0.id == id })).first
+    }
+
     func operationState(_ id: UUID) throws -> LedgerSchemaV2.OperationState? {
-        try context.fetch(FetchDescriptor<LedgerSchemaV2.OperationState>()).first { $0.id == id }
+        try context.fetch(FetchDescriptor<LedgerSchemaV2.OperationState>(predicate: #Predicate { $0.id == id })).first
     }
 
     private func stateForWrite(_ id: UUID, initialBase: Int64?) throws -> LedgerSchemaV2.OperationState {
@@ -102,6 +123,12 @@ struct LedgerSyncStorage {
     func remoteState(_ entity: String, _ id: UUID) throws -> LedgerSchemaV2.RemoteState? {
         let key = RemoteRecord.key(entity, id)
         return try context.fetch(FetchDescriptor<LedgerSchemaV2.RemoteState>(predicate: #Predicate { $0.key == key })).first
+    }
+    func formRevisions() throws -> [String: Int64] {
+        let rows = try context.fetch(FetchDescriptor<LedgerSchemaV2.RemoteState>(
+            predicate: #Predicate { $0.key.starts(with: "expense:") || $0.key.starts(with: "budget_plan:") }
+        ))
+        return Dictionary(uniqueKeysWithValues: rows.map { ($0.key, $0.revision) })
     }
     func metadata() throws -> LedgerSchemaV2.SyncState {
         if let state = try context.fetch(FetchDescriptor<LedgerSchemaV2.SyncState>()).first { return state }

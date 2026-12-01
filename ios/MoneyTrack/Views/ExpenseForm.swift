@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct ExpenseForm: View {
-    @Environment(LedgerStore.self) private var store
+    @Environment(LedgerSession.self) private var store
     @Environment(AppSession.self) private var app
     @Environment(\.dismiss) private var dismiss
     let expense: ExpenseValue?
@@ -14,6 +14,7 @@ struct ExpenseForm: View {
     @State private var selectedCategoryManually = false
     @State private var suggested = false
     @State private var error: String?
+    @State private var saving = false
     @State private var confirmDiscard = false
     @State private var expectedRevision: Int64?
     @State private var sharingConnectionID: UUID?
@@ -44,9 +45,9 @@ struct ExpenseForm: View {
     private var euroAmount: Int64? {
         inputCurrency == "EUR" ? try? Money.parse(amount) : try? enteredConversion?.euroCents()
     }
-    private var sharingConnection: SharingConnection? { store.sharingConnections.first { $0.id == sharingConnectionID } }
+    private var sharingConnection: SharingConnection? { store.snapshot.sharingConnections.first { $0.id == sharingConnectionID } }
     private var canSave: Bool {
-        (kind == .income || sharingConnectionID == nil || (sharingConnection != nil && app.credential != nil)) && euroAmount != nil
+        !saving && (kind == .income || sharingConnectionID == nil || (sharingConnection != nil && app.credential != nil)) && euroAmount != nil
             && (1900...9999).contains(ExpenseDay(date: date).year)
     }
     private var dirty: Bool {
@@ -87,8 +88,8 @@ struct ExpenseForm: View {
                     set: { categoryID = $0; selectedCategoryManually = true; suggested = false }
                 )) {
                     Text("No category").tag(UUID?.none)
-                    ForEach(store.activeCategories) { category in
-                        Text(store.displayName(for: category, year: ExpenseDay(date: date).year)).tag(Optional(category.id))
+                    ForEach(store.snapshot.activeCategories) { category in
+                        Text(store.snapshot.displayName(for: category, year: ExpenseDay(date: date).year)).tag(Optional(category.id))
                     }
                 }
                 .pickerStyle(.navigationLink)
@@ -96,11 +97,11 @@ struct ExpenseForm: View {
             } footer: {
                 if suggested { Text("Category suggested from your earlier expenses.") }
             }
-            if kind == .expense, expense == nil, app.credential != nil, !store.sharingConnections.isEmpty {
+            if kind == .expense, expense == nil, app.credential != nil, !store.snapshot.sharingConnections.isEmpty {
                 Section("Sharing") {
                     Picker("Share with", selection: $sharingConnectionID) {
                         Text("Personal").tag(UUID?.none)
-                        ForEach(store.sharingConnections) { Text(SharedDisplay.person($0.otherName)).tag(Optional($0.id)) }
+                        ForEach(store.snapshot.sharingConnections) { Text(SharedDisplay.person($0.otherName)).tag(Optional($0.id)) }
                     }.accessibilityIdentifier("expense.share-with")
                     if let sharingConnection {
                         Picker("Paid by", selection: $paidByUser) {
@@ -128,11 +129,12 @@ struct ExpenseForm: View {
             }
 
         }
+        .disabled(saving)
         .navigationTitle(expense == nil ? (kind == .income ? "New Income" : "New Expense") : (kind == .income ? "Edit Income" : "Edit Expense"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") { if dirty { confirmDiscard = true } else { dismiss() } }
+                Button("Cancel") { if dirty { confirmDiscard = true } else { dismiss() } }.disabled(saving)
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save", action: save)
@@ -145,16 +147,16 @@ struct ExpenseForm: View {
                     .accessibilityIdentifier("expense.keyboard-save")
             }
         }
-        .interactiveDismissDisabled(dirty)
+        .interactiveDismissDisabled(dirty || saving)
         .onAppear {
-            if let expense, expectedRevision == nil { expectedRevision = (try? store.recordRevision("expense", expense.id)) ?? 0 }
-            if categoryID == nil, !selectedCategoryManually, let recent = store.expenses.first?.categoryID,
-               recent != store.annualPlan(year: ExpenseDay(date: date).year)?.freeCategoryID { categoryID = recent }
+            if let expense, expectedRevision == nil { expectedRevision = store.recordRevision("expense", expense.id) }
+            if categoryID == nil, !selectedCategoryManually, let recent = store.snapshot.expenses.first?.categoryID,
+               recent != store.snapshot.annualPlan(year: ExpenseDay(date: date).year)?.freeCategoryID { categoryID = recent }
         }
         .task { if expense == nil { amountFocused = true } }
         .task(id: inputCurrency) { if inputCurrency != "EUR" { await rates.refresh() } }
         .onChange(of: description) {
-            if !selectedCategoryManually, let id = store.suggestedCategory(description: description) {
+            if !selectedCategoryManually, let id = store.snapshot.suggestedCategory(description: description) {
                 categoryID = id; suggested = true
             }
         }
@@ -169,22 +171,34 @@ struct ExpenseForm: View {
         )) { Button("OK", role: .cancel) {} } message: { Text(error ?? "") }
     }
     private func save() {
-        do {
-            var sharing: NewExpenseSharing?
-            if kind == .expense, let connection = sharingConnection, let account = app.credential {
-                sharing = NewExpenseSharing(userID: account.userID, username: account.username, connection: connection, paidByUser: paidByUser, split: split)
-            }
-            try store.saveExpense(id: expense?.id, amount: euroAmount!, description: description,
-                                  categoryID: categoryID, day: ExpenseDay(date: date), expectedRevision: expectedRevision, conversion: enteredConversion, sharing: sharing, kind: kind)
-            dismiss()
-            onSaved?()
-        } catch { self.error = error.localizedDescription }
+        guard canSave, let euroAmount else { return }
+        let id = expense?.id, text = description, category = categoryID, day = ExpenseDay(date: date)
+        let revision = expectedRevision, conversion = enteredConversion, kind = kind
+        let sharing: NewExpenseSharing?
+        if kind == .expense, let connection = sharingConnection, let account = app.credential {
+            sharing = NewExpenseSharing(userID: account.userID, username: account.username,
+                connection: connection, paidByUser: paidByUser, split: split)
+        } else {
+            sharing = nil
+        }
+        saving = true
+        Task {
+            defer { saving = false }
+            do {
+                try await store.update {
+                    try $0.saveExpense(id: id, amount: euroAmount, description: text, categoryID: category,
+                        day: day, expectedRevision: revision, conversion: conversion, sharing: sharing, kind: kind)
+                }
+                dismiss()
+                onSaved?()
+            } catch { self.error = error.localizedDescription }
+        }
     }
 }
 
 
 struct QuickExpenseEntry: View {
-    @Environment(LedgerStore.self) private var store
+    @Environment(LedgerSession.self) private var store
     @Environment(AppSession.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
@@ -205,7 +219,7 @@ struct QuickExpenseEntry: View {
     private var canSave: Bool { euroAmount != nil && (parsed?.sharingConnection == nil || app.credential != nil) && !saving }
     private var categoryID: UUID? {
         if categoryWasPicked { return pickedCategoryID }
-        return recognition.preview?.categoryID ?? recognition.preview.flatMap { store.suggestedCategory(description: $0.description) } ?? store.expenses.first?.categoryID
+        return recognition.preview?.categoryID ?? recognition.preview.flatMap { store.snapshot.suggestedCategory(description: $0.description) } ?? store.snapshot.expenses.first?.categoryID
     }
     private var categorySelection: Binding<UUID?> {
         Binding(get: { categoryID }, set: { pickedCategoryID = $0; categoryWasPicked = true })
@@ -228,7 +242,7 @@ struct QuickExpenseEntry: View {
         return parsed.currency == "EUR" ? parsed.amount : try? conversion(for: parsed)?.euroCents()
     }
     private var categoryName: String {
-        store.categories.first { $0.id == categoryID }.map { store.displayName(for: $0, year: ExpenseDay(date: store.today).year) } ?? String(localized: "No category")
+        store.snapshot.categories.first { $0.id == categoryID }.map { store.snapshot.displayName(for: $0, year: ExpenseDay(date: store.today).year) } ?? String(localized: "No category")
     }
     private var previewAmount: Int64? { euroAmount(for: recognition.preview) }
     private var previewLabel: String {
@@ -320,8 +334,8 @@ struct QuickExpenseEntry: View {
                     Menu {
                         Picker("Category", selection: categorySelection) {
                             Text("No category").tag(UUID?.none)
-                            ForEach(store.activeCategories) { category in
-                                Text(store.displayName(for: category, year: ExpenseDay(date: store.today).year)).tag(Optional(category.id))
+                            ForEach(store.snapshot.activeCategories) { category in
+                                Text(store.snapshot.displayName(for: category, year: ExpenseDay(date: store.today).year)).tag(Optional(category.id))
                             }
                         }
                     } label: {
@@ -360,6 +374,11 @@ struct QuickExpenseEntry: View {
             if currency != "EUR", let message = rates.message {
                 Text(message).font(.caption).foregroundStyle(.secondary)
             }
+            if currency != "EUR", rates.snapshot?.rates[currency] == nil {
+                Button(rates.loading ? "Updating rates…" : "Refresh Rates") { Task { await rates.refresh() } }
+                    .font(.footnote)
+                    .disabled(rates.loading)
+            }
             if let message = error ?? sharingError { Text(message).font(.callout).foregroundStyle(AmountColors.negative) }
         }
         .padding(16)
@@ -378,6 +397,8 @@ struct QuickExpenseEntry: View {
                     .presentationSizing(.fitted)
             }
         }
+        .disabled(saving)
+        .interactiveDismissDisabled(saving)
         .task {
             // Let the popover present before asking the system to show its keyboard.
             await Task.yield()
@@ -389,8 +410,8 @@ struct QuickExpenseEntry: View {
             if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { categoryWasPicked = false; pickedCategoryID = nil }
             updateRecognition()
         }
-        .onChange(of: store.activeCategories) { updateRecognition() }
-        .onChange(of: store.sharingConnections) { updateRecognition() }
+        .onChange(of: store.snapshot.activeCategories) { updateRecognition() }
+        .onChange(of: store.snapshot.sharingConnections) { updateRecognition() }
         .sheet(isPresented: $details) {
             NavigationStack {
                 ExpenseForm(categoryID: categoryID, today: store.today, draft: detailDraft, categoryIsExplicit: categoryWasPicked, onSaved: { dismiss() })
@@ -402,19 +423,27 @@ struct QuickExpenseEntry: View {
         focused = true
     }
     private func updateRecognition() {
-        recognition.update(text, categories: store.activeCategories, connections: store.sharingConnections)
+        recognition.update(text, categories: store.snapshot.activeCategories, connections: store.snapshot.sharingConnections)
     }
     private func save() {
         guard canSave, let parsed, let euroAmount else { return }
+        let text = parsed.description, category = categoryID, day = ExpenseDay(date: store.today), conversion = conversion
+        let sharing: NewExpenseSharing?
+        if let connection = parsed.sharingConnection, let account = app.credential {
+            sharing = NewExpenseSharing(userID: account.userID, username: account.username, connection: connection)
+        } else {
+            sharing = nil
+        }
         saving = true
-        do {
-            var sharing: NewExpenseSharing?
-            if let connection = parsed.sharingConnection, let account = app.credential {
-                sharing = NewExpenseSharing(userID: account.userID, username: account.username, connection: connection)
-            }
-            try store.saveExpense(amount: euroAmount, description: parsed.description, categoryID: categoryID,
-                                  day: ExpenseDay(date: store.today), conversion: conversion, sharing: sharing)
-            dismiss()
-        } catch { self.error = error.localizedDescription; saving = false }
+        Task {
+            defer { saving = false }
+            do {
+                try await store.update {
+                    try $0.saveExpense(amount: euroAmount, description: text,
+                        categoryID: category, day: day, conversion: conversion, sharing: sharing)
+                }
+                dismiss()
+            } catch { self.error = error.localizedDescription }
+        }
     }
 }

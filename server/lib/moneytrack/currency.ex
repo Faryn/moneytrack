@@ -89,35 +89,41 @@ defmodule MoneyTrack.Currency do
         "#{div(amount, 100)}.#{amount |> rem(100) |> Integer.to_string() |> String.pad_leading(2, "0")}"
   end
 
+  def cached_rates do
+    cached = :persistent_term.get({__MODULE__, :rates}, nil)
+
+    if cached && System.monotonic_time(:second) - cached.fetched < 900,
+      do: {:ok, cached},
+      else: :fetch_rates
+  end
+
   def rates do
+    case cached_rates() do
+      {:ok, _} = cached -> cached
+      :fetch_rates -> fetch_rates()
+    end
+  end
+
+  defp fetch_rates do
     key = {__MODULE__, :rates}
-    cached = :persistent_term.get(key, nil)
-    now = System.monotonic_time(:second)
 
-    if cached && now - cached.fetched < 900 do
-      {:ok, cached}
+    with {:ok, %{status: 200, body: body}} when is_binary(body) <-
+           Req.get("https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+             decode_body: false,
+             receive_timeout: 10_000,
+             request_timeout: 15_000,
+             retry: false
+           ),
+         {:ok, rates} <- decode_rates(body) do
+      rates = Map.put(rates, :fetched, System.monotonic_time(:second))
+      :persistent_term.put(key, rates)
+      {:ok, rates}
     else
-      result =
-        with {:ok, %{status: 200, body: body}} when is_binary(body) <-
-               Req.get("https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
-                 decode_body: false,
-                 receive_timeout: 10_000,
-                 retry: false
-               ),
-             {:ok, rates} <- decode_rates(body),
-             do: {:ok, Map.put(rates, :fetched, now)}
-
-      case result do
-        {:ok, rates} ->
-          :persistent_term.put(key, rates)
-          {:ok, rates}
-
-        _ when not is_nil(cached) ->
-          {:ok, cached}
-
-        _ ->
-          {:error, "Exchange rates are unavailable. Try again when connected."}
-      end
+      _ ->
+        case :persistent_term.get(key, nil) do
+          nil -> {:error, "Exchange rates are unavailable. Try again when connected."}
+          cached -> {:ok, cached}
+        end
     end
   end
 
@@ -139,7 +145,7 @@ defmodule MoneyTrack.Currency do
 
   def decode_rates(_), do: {:error, :invalid_rates}
 
-  def from_input(input, code, old \\ nil) do
+  def from_input(input, code, old \\ nil, load_rates \\ &rates/0) do
     code = if code in [nil, ""], do: "EUR", else: code
 
     with {:ok, cents} <- parse(input),
@@ -158,7 +164,7 @@ defmodule MoneyTrack.Currency do
               _ -> {:error, "Invalid saved conversion."}
             end
           else
-            with {:ok, snapshot} <- rates(),
+            with {:ok, snapshot} <- load_rates.(),
                  rate when is_binary(rate) <- snapshot.rates[code] do
               conversion = %{
                 "originalAmount" => original,
@@ -173,6 +179,7 @@ defmodule MoneyTrack.Currency do
                 _ -> {:error, "Check the original amount and exchange rate."}
               end
             else
+              :fetch_rates -> :fetch_rates
               _ -> {:error, "Exchange rates are unavailable for this currency."}
             end
           end

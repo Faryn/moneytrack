@@ -1,3 +1,6 @@
 // The deployed address is supplied locally and must never be committed.
 MONEYTRACK_SERVER_URL =
+MONEYTRACK_PUSH_ENVIRONMENT =
+MONEYTRACK_PUSH_ENTITLEMENTS =
+CODE_SIGN_ENTITLEMENTS = $(MONEYTRACK_PUSH_ENTITLEMENTS)
 #include? "Local.xcconfig"

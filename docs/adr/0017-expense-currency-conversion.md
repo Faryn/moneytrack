@@ -17,6 +17,8 @@ The native client fetches ECB's daily XML feed and caches the dated public rates
 
 The online web companion fetches the same feed with a short in-process cache. Editing an unchanged original amount retains its saved rate, even when today's rate differs. Changing the original amount uses the latest available snapshot. Past expenses never reprice merely because rates update.
 
+Native forms can use cached rates while a refresh is running. A form without a rate stays editable and offers a retry. The web fetches rates outside the LiveView event handler so the booking form stays editable. Changing or cancelling the draft while it waits cancels the pending save.
+
 ## Persistence and synchronization
 
 SwiftData V5 adds a separate conversion record; V1–V4 model fields remain frozen. Save the expense, its conversion and outbox entry together. Preserve conversion metadata through reopen, copy/import, conflict resolution and sharing. SQLite adds nullable conversion maps to personal/shared expenses. Both website and API mutations use the same contexts and validate that the conversion equals the submitted EUR amount.

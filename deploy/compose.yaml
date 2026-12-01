@@ -12,6 +12,11 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     pids_limit: 256
+    # Bound Erlang's startup allocation on hosts with very high default file limits.
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
     mem_limit: 512m
     cpus: 1.5
     tmpfs:

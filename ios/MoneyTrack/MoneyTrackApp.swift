@@ -1,8 +1,12 @@
 import SwiftUI
 import OSLog
+import Observation
 
 @main
 struct MoneyTrackApp: App {
+    @UIApplicationDelegateAdaptor(SharedPushDelegate.self) private var pushDelegate
+    @State private var startup = StoreBootstrap()
+
     var body: some Scene {
         WindowGroup {
             #if DEBUG
@@ -10,39 +14,54 @@ struct MoneyTrackApp: App {
                 // Hosted unit tests open their own temporary stores, never a real profile.
                 Color.clear
             } else {
-                StoreBootstrapView()
+                StoreBootstrapView(startup: startup)
             }
             #else
-            StoreBootstrapView()
+            StoreBootstrapView(startup: startup)
             #endif
         }
     }
 }
 
 private struct StoreBootstrapView: View {
-    @State private var app: AppSession?
-    @State private var failed = false
+    let startup: StoreBootstrap
 
     var body: some View {
         Group {
-            if let app, let store = app.store {
+            if let app = startup.app, let store = app.store {
                 AppRootView(store: store).environment(store).environment(app).id(app.profileKey)
-            } else if failed {
+            } else if startup.failed {
                 ContentUnavailableView {
                     Label("Couldn't open your expenses", systemImage: "exclamationmark.triangle")
                 } description: {
                     Text("Your saved data hasn't been reset.")
                 } actions: {
-                    Button("Try Again", action: openStore)
+                    Button("Try Again") { startup.open() }
                 }
             } else {
                 ProgressView("Opening Spendie")
             }
         }
-        .task { if app == nil { openStore() } }
+        .onAppear { startup.open() }
+    }
+}
+
+/// All windows use the same active profile and database snapshots.
+@MainActor @Observable
+private final class StoreBootstrap {
+    private(set) var app: AppSession?
+    private(set) var failed = false
+    private var opening = false
+
+    func open() {
+        guard app == nil, !opening else { return }
+        opening = true
+        failed = false
+        Task { await openStore() }
     }
 
-    private func openStore() {
+    private func openStore() async {
+        defer { opening = false }
         do {
             var namespace: StoreNamespace = .localDevice
             var today: Date?
@@ -65,7 +84,7 @@ private struct StoreBootstrapView: View {
             if isUITesting && ProcessInfo.processInfo.arguments.contains("--reset-ui-testing-data") { try vault.clear() }
             let session = AppSession(vault: vault,
                                      localNamespace: namespace, today: today)
-            try session.open()
+            try await session.open()
             app = session
             failed = false
         } catch {

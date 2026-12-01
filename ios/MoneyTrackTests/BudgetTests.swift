@@ -21,6 +21,36 @@ final class BudgetTests: XCTestCase {
     }
 
     @MainActor
+    func testRateRefreshSurvivesCancellationOfTheViewThatStartedIt() async throws {
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let rates = ExchangeRates(defaults: defaults)
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        let (finish, release) = AsyncStream<Void>.makeStream()
+        let firstView = Task {
+            await rates.refresh {
+                signal.yield(())
+                signal.finish()
+                var iterator = finish.makeAsyncIterator()
+                _ = await iterator.next()
+                if Task.isCancelled { throw CancellationError() }
+                return .init(date: "2026-11-05", rates: ["JPY": "150"])
+            }
+        }
+        var iterator = started.makeAsyncIterator()
+        _ = await iterator.next()
+        XCTAssertTrue(rates.loading)
+        firstView.cancel()
+        release.yield(())
+        release.finish()
+        await firstView.value
+        XCTAssertEqual(rates.snapshot?.rates["JPY"], "150")
+        XCTAssertFalse(rates.loading)
+        XCTAssertNil(rates.message)
+    }
+
+    @MainActor
     func testECBFeedUsesPublishedDecimalStringsAndRejectsBrokenData() throws {
         let xml = Data("<Envelope><Cube><Cube time='2026-11-03'><Cube currency='USD' rate='1.11790'/><Cube currency='JPY' rate='176.95'/><Cube currency='IDR' rate='20275.02'/></Cube></Cube></Envelope>".utf8)
         let rates = try ExchangeRates.decode(xml)

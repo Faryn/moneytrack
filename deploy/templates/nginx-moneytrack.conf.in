@@ -24,7 +24,8 @@ server {
     client_max_body_size 1m;
 
     location / {
-        proxy_pass http://@@APP_IP@@:4018;
+        set $moneytrack_backend http://@@APP_IP@@:4018;
+        proxy_pass $moneytrack_backend;
         proxy_http_version 1.1;
         proxy_set_header Host @@PUBLIC_HOST@@;
         proxy_set_header X-Forwarded-Proto https;

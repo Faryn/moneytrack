@@ -93,6 +93,7 @@ final class ConnectedFlowTests: XCTestCase {
         peopleScreen.name = "Shared people with aligned balances"; peopleScreen.lifetime = .keepAlways; add(peopleScreen)
         person.tap()
         XCTAssertTrue(app.staticTexts["Owes you €39.00"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["sharing.last-checked"].waitForExistence(timeout: 5))
         app.buttons["sharing.settle"].tap()
         let settlement = app.textFields["settle.amount"]
         XCTAssertTrue(settlement.waitForExistence(timeout: 5))

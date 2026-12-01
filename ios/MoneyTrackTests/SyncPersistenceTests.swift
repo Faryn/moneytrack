@@ -350,22 +350,54 @@ final class SyncPersistenceTests: XCTestCase {
             try store.saveCategory(id: category, name: "Restaurants", year: 2026, annualAmount: 120000)
             let other = YearBudgetValue(id: UUID(), categoryID: category, year: 2026, amount: 240000)
             let record = RemoteRecord(entity: "year_budget", entityID: other.id, revision: 1, deleted: false, payload: try .value(other))
-            try store.receive(.init(changes: [record], cursor: "budget-cursor", hasMore: false))
+            let revised = YearBudgetValue(id: other.id, categoryID: category, year: 2026, amount: 360000)
+            let latest = RemoteRecord(entity: "year_budget", entityID: other.id, revision: 2, deleted: false, payload: try .value(revised))
+            try store.receive(.init(changes: [latest, record], cursor: "budget-cursor", hasMore: false))
             XCTAssertEqual(store.budgets.count, 1)
             XCTAssertNotEqual(store.budgets.first?.id, other.id)
             let categoryRequest = try XCTUnwrap(store.prepareNextOperation())
             try store.acknowledge(categoryRequest.0, record: remote(.init(id: category, name: "Restaurants"), revision: 2))
-            try store.resolve(XCTUnwrap(store.issues.first), keepLocal: keepLocal)
+            let issue = try XCTUnwrap(store.issues.first)
+            XCTAssertEqual(issue.current, latest)
+            try store.resolve(issue, keepLocal: keepLocal)
             XCTAssertEqual(store.budgets.count, 1)
             XCTAssertEqual(store.budgets.first?.id, other.id)
-            XCTAssertEqual(store.budgets.first?.amount, keepLocal ? 120000 : 240000)
+            XCTAssertEqual(store.budgets.first?.amount, keepLocal ? 120000 : 360000)
             if keepLocal {
                 let next = try XCTUnwrap(store.prepareNextOperation())
                 let wire = try JSONDecoder().decode(WireOperation.self, from: next.1)
                 XCTAssertEqual(wire.entityID, other.id)
-                XCTAssertEqual(wire.expectedRevision, 1)
+                XCTAssertEqual(wire.expectedRevision, 2)
             } else { XCTAssertTrue(store.pendingChanges.isEmpty) }
         }
+    }
+
+    func testConflictChangingDuringReviewRequiresAChoiceAgainstTheNewVersion() throws {
+        let root = directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let container = try LedgerPersistence.container(root: root)
+        let store = try LedgerStore(container: container)
+        let category = CategoryValue(id: UUID(), name: "Restaurants")
+        try store.receive(.init(changes: [remote(category, revision: 1)], cursor: "initial", hasMore: false))
+        try store.saveCategory(id: category.id, name: "My edit", year: 2026, annualAmount: nil)
+        let frozen = try XCTUnwrap(store.prepareNextOperation())
+        try store.recordIssue(frozen.0, message: "Revision conflict",
+            current: remote(.init(id: category.id, name: "Other edit"), revision: 2))
+        let shown = try XCTUnwrap(store.issues.first)
+
+        let latest = try remote(.init(id: category.id, name: "Newer edit"), revision: 3)
+        try store.receive(.init(changes: [latest], cursor: "newer", hasMore: false))
+
+        XCTAssertThrowsError(try store.resolve(shown, keepLocal: false))
+        XCTAssertThrowsError(try store.resolve(shown, keepLocal: true))
+        XCTAssertEqual(store.categories.first?.name, "My edit")
+        XCTAssertEqual(store.pendingChanges.first?.id, frozen.0)
+        let reopened = try LedgerStore(container: container)
+        let updated = try XCTUnwrap(reopened.issues.first)
+        XCTAssertEqual(updated.current, latest)
+        try reopened.resolve(updated, keepLocal: false)
+        XCTAssertEqual(reopened.categories.first?.name, "Newer edit")
+        XCTAssertTrue(reopened.pendingChanges.isEmpty)
     }
 
     func testKeepingAnExpenseDeletedElsewhereCreatesANewID() throws {

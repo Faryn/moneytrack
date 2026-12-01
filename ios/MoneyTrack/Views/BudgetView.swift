@@ -1,14 +1,14 @@
 import SwiftUI
 
 struct BudgetView: View {
-    @Environment(LedgerStore.self) private var store
+    @Environment(LedgerSession.self) private var store
     @Environment(AppSession.self) private var app
     @Binding var month: BudgetMonth
     let openYearlyPlan: () -> Void
     var body: some View {
-        let plan = store.annualPlan(year: month.year)
-        let whole = try? store.wholeBudget(month: month)
-        let overview = plan == nil ? store.overview(month: month) : whole?.categories ?? []
+        let plan = store.snapshot.annualPlan(year: month.year)
+        let whole = try? store.snapshot.wholeBudget(month: month)
+        let overview = plan == nil ? store.snapshot.overview(month: month) : whole?.categories ?? []
         let hasPlan = plan != nil || overview.contains { ($0.annual ?? 0) > 0 }
         let totals = whole?.total ?? BudgetAmounts(
             allocation: overview.reduce(0) { $0 + $1.allocation },
@@ -17,7 +17,7 @@ struct BudgetView: View {
         )
 
         List {
-            if !store.issues.isEmpty {
+            if !store.snapshot.issues.isEmpty {
                 Section {
                     NavigationLink { SyncReviewList() } label: {
                         Label("Changes need review", systemImage: "exclamationmark.triangle")
@@ -51,7 +51,7 @@ struct BudgetView: View {
                         NavigationLink {
                             CategoryDetailView(categoryID: item.id, month: month)
                         } label: {
-                            CategoryBudgetRow(item: item, name: store.displayName(for: item.category, year: month.year))
+                            CategoryBudgetRow(item: item, name: store.snapshot.displayName(for: item.category, year: month.year))
                         }
                         .accessibilityIdentifier("category-\(item.category.name)")
                     }
@@ -178,21 +178,21 @@ private struct CategoryBudgetRow: View {
 }
 
 struct CategoryDetailView: View {
-    @Environment(LedgerStore.self) private var store
+    @Environment(LedgerSession.self) private var store
     let categoryID: UUID
     let month: BudgetMonth
 
-    private var category: CategoryValue? { store.categories.first { $0.id == categoryID } }
-    private var item: CategoryBudget? { store.overview(month: month).first { $0.id == categoryID } }
+    private var category: CategoryValue? { store.snapshot.categories.first { $0.id == categoryID } }
+    private var item: CategoryBudget? { store.snapshot.overview(month: month).first { $0.id == categoryID } }
     private var expenses: [ExpenseValue] {
-        store.expenses.filter { !$0.isIncome && $0.categoryID == categoryID && $0.day.year == month.year && $0.day.month == month.month }
+        store.snapshot.expenses.filter { !$0.isIncome && $0.categoryID == categoryID && $0.day.year == month.year && $0.day.month == month.month }
     }
 
     var body: some View {
         List {
             if let item, let category {
                 Section(month.title) {
-                    if store.annualPlan(year: month.year) != nil && item.annual == nil {
+                    if store.snapshot.annualPlan(year: month.year) != nil && item.annual == nil {
                         Text("No budget assigned to this category.").foregroundStyle(.secondary)
                     } else {
                         if item.annual != nil || item.spent > 0 { RemainingAmount(amount: item.remaining) }
@@ -211,23 +211,23 @@ struct CategoryDetailView: View {
                         ForEach(expenses) { expense in
                             NavigationLink {
                                 ExpenseDetailView(expenseID: expense.id)
-                            } label: { ExpenseRow(expense: expense, category: store.displayName(for: category, year: month.year)) }
+                            } label: { ExpenseRow(expense: expense, category: store.snapshot.displayName(for: category, year: month.year)) }
                         }
                     }
                 }
             }
         }
-        .navigationTitle(category.map { store.displayName(for: $0, year: month.year) } ?? String(localized: "Category"))
+        .navigationTitle(category.map { store.snapshot.displayName(for: $0, year: month.year) } ?? String(localized: "Category"))
     }
 }
 
 struct UnbudgetedSpendingView: View {
-    @Environment(LedgerStore.self) private var store
+    @Environment(LedgerSession.self) private var store
     let month: BudgetMonth
-    private var result: BudgetAmounts? { (try? store.wholeBudget(month: month))?.unbudgeted }
+    private var result: BudgetAmounts? { (try? store.snapshot.wholeBudget(month: month))?.unbudgeted }
     private var expenses: [ExpenseValue] {
-        let allocated = Set(store.annualPlan(year: month.year)?.allocations.map(\.categoryID) ?? [])
-        return store.expenses.filter { !$0.isIncome && $0.day.year == month.year && $0.day.month == month.month && !allocated.contains($0.categoryID) }
+        let allocated = Set(store.snapshot.annualPlan(year: month.year)?.allocations.map(\.categoryID) ?? [])
+        return store.snapshot.expenses.filter { !$0.isIncome && $0.day.year == month.year && $0.day.month == month.month && !allocated.contains($0.categoryID) }
     }
     var body: some View {
         List {
@@ -245,7 +245,7 @@ struct UnbudgetedSpendingView: View {
                 if expenses.isEmpty { Text("No unbudgeted expenses this month").foregroundStyle(.secondary) }
                 ForEach(expenses) { e in
                     NavigationLink { ExpenseDetailView(expenseID: e.id) } label: {
-                        ExpenseRow(expense: e, category: store.categories.first { $0.id == e.categoryID }.map { store.displayName(for: $0, year: e.day.year) } ?? String(localized: "Uncategorized"))
+                        ExpenseRow(expense: e, category: store.snapshot.categories.first { $0.id == e.categoryID }.map { store.snapshot.displayName(for: $0, year: e.day.year) } ?? String(localized: "Uncategorized"))
                     }
                 }
             }

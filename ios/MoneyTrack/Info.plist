@@ -11,5 +11,7 @@
     <string>UIInterfaceOrientationLandscapeRight</string>
   </array>
   <key>MoneyTrackDefaultServerURL</key><string>$(MONEYTRACK_SERVER_URL)</string>
+  <key>MoneyTrackPushEnvironment</key><string>$(MONEYTRACK_PUSH_ENVIRONMENT)</string>
+  <key>SpendieAlertKeychainGroup</key><string>$(DEVELOPMENT_TEAM).pg.spendie.ios.alert-previews</string>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict></plist>

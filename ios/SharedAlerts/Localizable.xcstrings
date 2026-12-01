@@ -1,0 +1,42 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "%@ invited you to share expenses.": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "%@ hat dich eingeladen, Ausgaben zu teilen."}},
+        "en": {"stringUnit": {"state": "translated", "value": "%@ invited you to share expenses."}}
+      }
+    },
+    "%@ recorded a repayment of %@.": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "%1$@ hat eine Rückzahlung über %2$@ erfasst."}},
+        "en": {"stringUnit": {"state": "translated", "value": "%@ recorded a repayment of %@."}}
+      }
+    },
+    "%@ shared an expense of %@.": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "%1$@ hat eine Ausgabe über %2$@ geteilt."}},
+        "en": {"stringUnit": {"state": "translated", "value": "%@ shared an expense of %@."}}
+      }
+    },
+    "New shared expense": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "Neue geteilte Ausgabe"}},
+        "en": {"stringUnit": {"state": "translated", "value": "New shared expense"}}
+      }
+    },
+    "New sharing invitation": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "Neue Einladung zum Teilen"}},
+        "en": {"stringUnit": {"state": "translated", "value": "New sharing invitation"}}
+      }
+    },
+    "Repayment recorded": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "Rückzahlung erfasst"}},
+        "en": {"stringUnit": {"state": "translated", "value": "Repayment recorded"}}
+      }
+    }
+  },
+  "version": "1.0"
+}

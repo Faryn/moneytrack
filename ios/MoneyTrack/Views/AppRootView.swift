@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct AppRootView: View {
-    @Environment(LedgerStore.self) private var store
+    @Environment(LedgerSession.self) private var store
     @Environment(AppSession.self) private var app
     @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -9,8 +9,9 @@ struct AppRootView: View {
     @State private var selectedTab = AppTab.budget
     @State private var sheet: RootSheet?
     @State private var quickEntry = false
+    @State private var pushDetail: SharedPushDetail?
 
-    init(store: LedgerStore) {
+    init(store: LedgerSession) {
         _month = State(initialValue: BudgetMonth(date: store.today))
     }
 
@@ -43,10 +44,48 @@ struct AppRootView: View {
                 }
             }
         }
-        .sensoryFeedback(.success, trigger: store.saveCount)
+        .sheet(item: $pushDetail) { detail in
+            NavigationStack {
+                Group {
+                    switch detail {
+                    case .expense(let id): ExpenseDetailView(expenseID: id)
+                    case .person(let connection): SharedPersonView(connection: connection)
+                    }
+                }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { pushDetail = nil } }
+                }
+            }
+        }
+        .sensoryFeedback(.success, trigger: store.snapshot.saveCount)
         .task(id: app.profileKey) { await app.synchronize() }
-        .onChange(of: store.saveCount) { Task { await app.synchronize() } }
-        .onChange(of: phase) { if phase == .active { Task { await app.synchronize() } } }
+        .task(id: selectedTab) {
+            if selectedTab == .shared { await app.refreshSharedBalances() }
+        }
+        .onChange(of: store.snapshot.saveCount) { Task { await app.synchronize() } }
+        .onChange(of: phase) {
+            if phase == .active {
+                Task { await app.synchronize() }
+                Task { await app.refreshPushRegistration() }
+            }
+        }
+        .task(id: app.credential) { await app.refreshPushRegistration() }
+        .task(id: SharedPushInbox.shared.deviceToken) {
+            if let token = SharedPushInbox.shared.deviceToken { await app.uploadPushToken(token) }
+        }
+        .task(id: pendingPushRoute) {
+            guard let route = pendingPushRoute else { return }
+            selectedTab = .shared
+            await app.refreshSharedBalances()
+            guard !Task.isCancelled, SharedPushInbox.shared.route == route else { return }
+            pushDetail = route.detail(in: store.snapshot)
+            SharedPushInbox.shared.route = nil
+        }
+    }
+
+    private var pendingPushRoute: SharedPushRoute? {
+        guard phase == .active, app.credential != nil, sheet == nil, !quickEntry, pushDetail == nil else { return nil }
+        return SharedPushInbox.shared.route
     }
 
     @ViewBuilder

@@ -108,9 +108,13 @@ Participants are Spendie users connected through direct email invitations. A rec
 
 Settle Up is confirmed in [ADR 0011](docs/adr/0011-record-only-settle-up.md). From a person's shared balance, open a native sheet with an editable amount, prefilled with the outstanding balance. Show the payer and recipient explicitly. Default the repayment date to today, with a secondary date control. Use **Record Repayment** for confirmation, with Cancel available. The app records a payment made elsewhere; it never moves money or asks for bank/payment details.
 
+The native app checks for incoming changes when opening Shared and before pre-filling Settle Up. If the check fails or the user chooses the saved balance while waiting, show the saved balance and the time of the last successful check, when known. A check that finds a zero balance shows that the pair is settled.
+
 A partial repayment reduces what is owed; recording the full amount clears it. Display repayments alongside the shared expenses explaining that person's balance. Keep the current monthly budget, personal expense shares, and spending totals unchanged. Shared balances and repayment history do not reset in January.
 
 Either participant can record a repayment immediately, visible to both without another acknowledgment, as accepted in [ADR 0012](docs/adr/0012-sharing-defaults-and-connected-flow.md). The initial flow supports full/partial amounts up to the current outstanding balance and rejects stale balance confirmations. Repayment corrections and overpayments are outside this version. Deleting a shared expense removes its spending and obligation while preserving separately recorded repayments; show the resulting balance before confirmation.
+
+Optional iPhone and iPad alerts can notify the other participant about a new invitation, a new shared expense, or a recorded repayment. Detailed previews show who acted and the total in EUR for expenses or repayments. The device decrypts the details and displays them according to its notification preview settings. A generic alert is available as a fallback. Tapping an alert opens Shared and checks the signed-in ledger before displaying a record. Live delivery requires the Apple setup in [ADR 0022](docs/adr/0022-shared-expense-push-notifications.md).
 
 ### Categories and budgets
 

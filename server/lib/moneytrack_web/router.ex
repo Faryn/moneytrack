@@ -66,6 +66,8 @@ defmodule MoneyTrackWeb.Router do
     post("/account/email/verify", EmailController, :verify)
     get("/session", SessionController, :api_show)
     delete("/session", SessionController, :api_delete)
+    put("/account/push-registration", PushRegistrationController, :update)
+    delete("/account/push-registration", PushRegistrationController, :delete)
     post("/sync", SessionController, :sync_push)
     get("/sync", SessionController, :sync_pull)
   end

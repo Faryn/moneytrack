@@ -69,7 +69,7 @@ extension PersonalSplit {
     var reversed: Self { switch self { case .all: .none; case .none: .all; case .half: .half } }
 }
 
-struct NewExpenseSharing {
+struct NewExpenseSharing: Sendable {
     let userID: UUID
     let username: String
     let connection: SharingConnection

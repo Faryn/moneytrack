@@ -404,6 +404,11 @@ struct CurrencyConversion: Codable, Equatable, Sendable {
 @MainActor @Observable
 final class ExchangeRates {
     static let shared = ExchangeRates()
+    private static let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForResource = 15
+        return URLSession(configuration: configuration)
+    }()
     struct Snapshot: Codable {
         let date: String
         let rates: [String: String]
@@ -412,21 +417,38 @@ final class ExchangeRates {
     private(set) var message: String?
     private(set) var loading = false
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private var refreshTask: Task<Void, Never>?
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         snapshot = defaults.data(forKey: "ECBReferenceRates").flatMap { try? JSONDecoder().decode(Snapshot.self, from: $0) }
     }
-    func refresh(loader: (() async throws -> Snapshot)? = nil) async {
-        guard !loading else { return }
+    func refresh(loader: (@MainActor () async throws -> Snapshot)? = nil) async {
+        if let refreshTask {
+            await refreshTask.value
+            return
+        }
         loading = true
-        defer { loading = false }
+        let task = Task {
+            defer {
+                refreshTask = nil
+                loading = false
+            }
+            await loadRates(loader: loader)
+        }
+        refreshTask = task
+        await task.value
+    }
+
+    private func loadRates(loader: (@MainActor () async throws -> Snapshot)?) async {
         do {
             let next: Snapshot
-            if let loader { next = try await loader() } else {
-            let request = URLRequest(url: URL(string: "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml")!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard (response as? HTTPURLResponse)?.statusCode == 200, data.count < 100_000 else { throw ConnectionError.invalidData }
-            next = try Self.decode(data)
+            if let loader {
+                next = try await loader()
+            } else {
+                let request = URLRequest(url: URL(string: "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml")!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+                let (data, response) = try await Self.session.data(for: request)
+                guard (response as? HTTPURLResponse)?.statusCode == 200, data.count < 100_000 else { throw ConnectionError.invalidData }
+                next = try Self.decode(data)
             }
             snapshot = next
             defaults.set(try JSONEncoder().encode(next), forKey: "ECBReferenceRates")

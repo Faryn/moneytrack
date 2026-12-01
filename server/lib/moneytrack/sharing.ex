@@ -2,7 +2,7 @@ defmodule MoneyTrack.Sharing do
   @moduledoc "Two-account shared facts, private assignments and recorded repayments. Writes run inside Ledger transactions."
   import Ecto.Query
   import Ecto.Changeset
-  alias MoneyTrack.{Repo, Ledger, SharedMath}
+  alias MoneyTrack.{Repo, Ledger, SharedMath, PushNotifications}
   alias MoneyTrack.Accounts.{User, VerifiedEmail, EmailVerification}
   alias MoneyTrack.Ledger.{Expense, Category, YearBudget}
 
@@ -97,6 +97,7 @@ defmodule MoneyTrack.Sharing do
 
     peer = Repo.get!(User, other_id(c, user.id))
     Ledger.append_change(peer, repayment_envelope(peer, value))
+    PushNotifications.enqueue(peer.id, "repayment", value.id)
     repayment_envelope(user, value)
   end
 
@@ -152,6 +153,7 @@ defmodule MoneyTrack.Sharing do
     if connection do
       ensure_assignment(recipient, e)
       Ledger.append_change(recipient, expense_envelope(recipient, e))
+      PushNotifications.enqueue(recipient.id, "shared_expense", e.id)
     else
       Repo.insert!(%MailJob{expense_id: id, available_at: DateTime.utc_now()})
       if recipient, do: emit_invitation(recipient, e)
@@ -311,6 +313,9 @@ defmodule MoneyTrack.Sharing do
           })
 
       Ledger.append_change(user, invitation_envelope(e))
+
+      if is_nil(old) && is_nil(e.deleted_at),
+        do: PushNotifications.enqueue(user.id, "invitation", e.id)
     end
   end
 

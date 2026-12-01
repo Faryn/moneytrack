@@ -1,12 +1,12 @@
 import SwiftUI
 
 struct ExpenseListView: View {
-    @Environment(LedgerStore.self) private var store
+    @Environment(LedgerSession.self) private var store
     @Binding var month: BudgetMonth
     @State private var search = ""
 
     private var monthExpenses: [ExpenseValue] {
-        store.expenses.filter { $0.day.year == month.year && $0.day.month == month.month }
+        store.snapshot.expenses.filter { $0.day.year == month.year && $0.day.month == month.month }
     }
     private var matching: [ExpenseValue] {
         monthExpenses.filter {
@@ -56,26 +56,27 @@ struct ExpenseListView: View {
         .searchable(text: $search, prompt: "Description or category")
     }
     private func categoryName(_ expense: ExpenseValue) -> String {
-        store.categories.first { $0.id == expense.categoryID }
-            .map { store.displayName(for: $0, year: expense.day.year) } ?? String(localized: "Category")
+        store.snapshot.categories.first { $0.id == expense.categoryID }
+            .map { store.snapshot.displayName(for: $0, year: expense.day.year) } ?? String(localized: "Category")
     }
 }
 
 struct ExpenseDetailView: View {
-    @Environment(LedgerStore.self) private var store
+    @Environment(LedgerSession.self) private var store
     @Environment(\.dismiss) private var dismiss
     let expenseID: UUID
     @Environment(AppSession.self) private var app
     @State private var sharing = false
     @State private var editing = false
     @State private var deleting = false
+    @State private var saving = false
     @State private var error: String?
-    private var shared: SharedExpenseValue? { store.sharedExpenses.first { $0.id == expenseID } }
-    private var expense: ExpenseValue? { store.expenses.first { $0.id == expenseID } }
+    private var shared: SharedExpenseValue? { store.snapshot.sharedExpenses.first { $0.id == expenseID } }
+    private var expense: ExpenseValue? { store.snapshot.expenses.first { $0.id == expenseID } }
 
     private var deletionBalance: String {
         guard let shared, let connection = shared.connection,
-              let before = try? store.sharedBalance(connection.id), let change = try? shared.amounts.balance else { return "" }
+              let before = try? store.snapshot.sharedBalance(connection.id), let change = try? shared.amounts.balance else { return "" }
         let after = before - change
         if after == 0 { return " " + String(localized: "After deletion, you are settled up.") }
         let person = SharedDisplay.person(shared.otherName)
@@ -125,7 +126,7 @@ struct ExpenseDetailView: View {
                         Text(Money.format(-expense.budgetSpending)).font(.body.weight(.semibold)).monospacedDigit().foregroundStyle(expense.budgetSpending > 0 ? AmountColors.negative : .primary)
                     }
                     LabeledContent("Description", value: expense.description.isEmpty ? "—" : SharedDisplay.title(expense.description))
-                    LabeledContent("Category", value: store.categories.first { $0.id == expense.categoryID }.map { store.displayName(for: $0, year: expense.day.year) } ?? String(localized: "Category"))
+                    LabeledContent("Category", value: store.snapshot.categories.first { $0.id == expense.categoryID }.map { store.snapshot.displayName(for: $0, year: expense.day.year) } ?? String(localized: "Category"))
                     if let conversion = expense.conversion {
                         LabeledContent("Original amount", value: conversion.originalDisplay)
                         LabeledContent("Exchange rate", value: "1 EUR = \(conversion.rate) \(conversion.originalCurrency)")
@@ -160,7 +161,7 @@ struct ExpenseDetailView: View {
                     Button(expense?.isIncome == true ? "Edit Income" : "Edit Expense", systemImage: "pencil") { editing = true }
                     Button(expense?.isIncome == true ? "Delete Income" : "Delete Expense", systemImage: "trash", role: .destructive) { deleting = true }
                 }
-                .disabled(shared?.deleted == true)
+                .disabled(saving || shared?.deleted == true)
                 .accessibilityIdentifier("expense.actions")
             }
         }
@@ -171,8 +172,17 @@ struct ExpenseDetailView: View {
         .sheet(isPresented: $sharing) { if let expense { NavigationStack { ShareExpenseForm(expense: expense) } } }
         .confirmationDialog(expense?.isIncome == true ? "Delete this income?" : "Delete this expense?", isPresented: $deleting, titleVisibility: .visible) {
             Button(expense?.isIncome == true ? "Delete Income" : "Delete Expense", role: .destructive) {
-                do { try store.deleteExpense(expenseID); dismiss() }
-                catch { self.error = error.localizedDescription }
+                guard !saving else { return }
+                let id = expenseID
+                saving = true
+                Task {
+                    defer { saving = false }
+                    do {
+                        try await store.update { try $0.deleteExpense(id) }
+                        dismiss()
+                    }
+                    catch { self.error = error.localizedDescription }
+                }
             }
         } message: { Text(shared == nil ? (expense?.isIncome == true ? "This income booking will be removed. Your budget stays unchanged." : "Its spending will be removed from your budget.") : "Both people lose this expense’s budget impact and obligation. Recorded repayments stay in the balance history.\(deletionBalance)") }
         .alert("Couldn't Delete Expense", isPresented: Binding(
