@@ -1,5 +1,8 @@
 defmodule MoneyTrackWeb.SharedLive do
   use MoneyTrackWeb, :live_view
+  alias MoneyTrackWeb.BookingForm
+  import MoneyTrackWeb.SharingComponents
+  import MoneyTrackWeb.SharingPresentation
   alias MoneyTrack.{Ledger, Sharing}
   @impl true
   def mount(_, _, socket) do
@@ -63,7 +66,7 @@ defmodule MoneyTrackWeb.SharedLive do
 
   @impl true
   def handle_async(:expense_rates, {:ok, {params, rates}}, socket) do
-    if socket.assigns.waiting_for_rates && params == socket.assigns.edit_form.params do
+    if BookingForm.current_draft?(socket, :edit_form, params) do
       save_edit(assign(socket, waiting_for_rates: false), params, fn -> rates end)
     else
       {:noreply, socket}
@@ -118,7 +121,7 @@ defmodule MoneyTrackWeb.SharedLive do
     socket =
       if socket.assigns.edit_form && p == socket.assigns.edit_form.params,
         do: socket,
-        else: cancel_expense_rates(socket)
+        else: BookingForm.cancel_rates(socket)
 
     {:noreply, assign(socket, edit_form: to_form(p, as: :shared))}
   end
@@ -190,7 +193,7 @@ defmodule MoneyTrackWeb.SharedLive do
   def handle_event("cancel", _, socket),
     do:
       {:noreply,
-       assign(cancel_expense_rates(socket),
+       assign(BookingForm.cancel_rates(socket),
          editing: nil,
          edit_form: nil,
          repayment_form: nil,
@@ -233,9 +236,7 @@ defmodule MoneyTrackWeb.SharedLive do
     current = Enum.find(socket.assigns.sharing.expenses, &(&1["entityID"] == p["id"]))
     old_conversion = if current, do: current["payload"]["conversion"]
 
-    with {:ok, date} <- Date.from_iso8601(p["day"] || ""),
-         {:ok, amount, conversion} <-
-           MoneyTrack.Currency.from_input(p["amount"], p["currency"], old_conversion, load_rates) do
+    with {:ok, date, amount, conversion} <- BookingForm.parse(p, old_conversion, load_rates) do
       payload = %{
         "id" => p["id"],
         "amount" => amount,
@@ -249,10 +250,7 @@ defmodule MoneyTrackWeb.SharedLive do
       {:noreply, save(socket, op("shared_expense", payload, int_value(p["revision"])))}
     else
       :fetch_rates ->
-        {:noreply,
-         socket
-         |> assign(waiting_for_rates: true)
-         |> start_async(:expense_rates, fn -> {p, MoneyTrack.Currency.rates()} end)}
+        {:noreply, BookingForm.await_rates(socket, p)}
 
       {:error, "Exchange rates are unavailable for this currency."} ->
         {:noreply, rate_error(socket)}
@@ -265,16 +263,11 @@ defmodule MoneyTrackWeb.SharedLive do
   defp rate_error(socket),
     do: assign(socket, error: gettext("Exchange rates are unavailable for this currency."))
 
-  defp cancel_expense_rates(%{assigns: %{waiting_for_rates: true}} = socket),
-    do: socket |> cancel_async(:expense_rates) |> assign(waiting_for_rates: false)
-
-  defp cancel_expense_rates(socket), do: socket
-
   defp save(socket, operation) do
     case Ledger.apply_operation(socket.assigns.current_user, operation) do
       {:ok, _} ->
         socket
-        |> cancel_expense_rates()
+        |> BookingForm.cancel_rates()
         |> assign(error: nil, conflict: nil, editing: nil, edit_form: nil, repayment_form: nil)
         |> reload()
 
@@ -300,33 +293,16 @@ defmodule MoneyTrackWeb.SharedLive do
     do:
       assign(socket,
         sharing: Sharing.snapshot(socket.assigns.current_user),
-        personal: Ledger.snapshot(socket.assigns.current_user)
+        personal: Ledger.personal_snapshot(socket.assigns.current_user)
       )
 
   defp start_edit(socket, nil),
-    do: assign(cancel_expense_rates(socket), editing: nil, edit_form: nil)
+    do: assign(BookingForm.cancel_rates(socket), editing: nil, edit_form: nil)
 
   defp start_edit(socket, e) do
-    p = e["payload"]
-
-    form = %{
-      "id" => e["entityID"],
-      "revision" => to_string(e["revision"]),
-      "amount" =>
-        if(p["conversion"],
-          do: MoneyTrack.Currency.original_input(p["conversion"]),
-          else: input_amount(p["amount"])
-        ),
-      "currency" => if(p["conversion"], do: p["conversion"]["originalCurrency"], else: "EUR"),
-      "description" => p["description"],
-      "day" => iso_day(p["day"]),
-      "paidByCreator" => to_string(p["paidByCreator"]),
-      "creatorSplit" => p["creatorSplit"]
-    }
-
-    assign(cancel_expense_rates(socket),
+    assign(BookingForm.cancel_rates(socket),
       editing: e["entityID"],
-      edit_form: to_form(form, as: :shared)
+      edit_form: BookingForm.shared(e)
     )
   end
 
@@ -340,133 +316,11 @@ defmodule MoneyTrackWeb.SharedLive do
       "action" => action
     }
 
-  defp int_value(value) when is_binary(value) do
-    case Integer.parse(value) do
-      {n, ""} -> n
-      _ -> 0
-    end
-  end
-
-  defp int_value(_), do: 0
-
-  defp day(d), do: %{"year" => d.year, "month" => d.month, "day" => d.day}
-
-  defp iso_day(d),
-    do:
-      "#{d["year"]}-#{String.pad_leading(to_string(d["month"]), 2, "0")}-#{String.pad_leading(to_string(d["day"]), 2, "0")}"
-
-  defp input_amount(n), do: "#{div(n, 100)}.#{String.pad_leading(to_string(rem(n, 100)), 2, "0")}"
-  defp money(cents), do: MoneyTrackWeb.Language.money(cents)
-  defp balance_label(0), do: gettext("Settled up")
-  defp balance_label(n) when n > 0, do: gettext("Owes you %{amount}", amount: money(n))
-  defp balance_label(n), do: gettext("You owe %{amount}", amount: money(-n))
-  defp split_label("all"), do: gettext("All")
-  defp split_label("half"), do: gettext("Half")
-  defp split_label("none"), do: gettext("None")
-  defp split_label(value), do: value
-
-  defp sharing_status("pending"), do: gettext("Awaiting acceptance")
-  defp sharing_status("accepted"), do: gettext("Accepted")
-  defp sharing_status(value), do: value
-
-  defp history_action("shared"), do: gettext("Shared")
-  defp history_action("accepted"), do: gettext("Accepted")
-  defp history_action("deleted"), do: gettext("Deleted")
-  defp history_action("edited"), do: gettext("Edited")
-  defp history_action(value), do: value
-
-  defp displayed_day(day) do
-    case Date.from_iso8601(iso_day(day)) do
-      {:ok, date} -> MoneyTrackWeb.Language.date(date)
-      _ -> iso_day(day)
-    end
-  end
-
-  defp color(n) when n > 0, do: "text-green-700 dark:text-green-300"
-  defp color(n) when n < 0, do: "text-red-700 dark:text-red-300"
-  defp color(_), do: "text-base-content"
-
-  defp deletion_message(e, balances) do
-    base =
-      gettext(
-        "Delete this expense? Its spending and obligation are removed; recorded repayments remain."
-      )
-
-    p = e["payload"]
-
-    if c = p["connection"] do
-      creator = p["viewerID"] == p["creatorID"]
-
-      split = if creator, do: p["creatorSplit"], else: inverse_split(p["creatorSplit"])
-
-      delta =
-        MoneyTrack.SharedMath.calculate(p["amount"], split, p["paidByCreator"] == creator)[
-          "balance"
-        ]
-
-      base <>
-        " " <>
-        gettext("After deletion: %{balance}.", balance: balance_label(balances[c["id"]] - delta))
-    else
-      base <> " " <> gettext("The pending invitation will no longer be available.")
-    end
-  end
-
-  defp inverse_split("all"), do: "none"
-  defp inverse_split("none"), do: "all"
-  defp inverse_split("half"), do: "half"
-
-  defp change_text(changes, p) do
-    changes
-    |> Enum.sort_by(&elem(&1, 0))
-    |> Enum.map_join(" · ", fn {key, value} ->
-      case key do
-        "amount" ->
-          gettext("Amount: %{amount}", amount: money(value))
-
-        "conversion" ->
-          if value,
-            do:
-              gettext("Original: %{amount} %{currency} · ECB %{date}",
-                amount: MoneyTrack.Currency.original_input(value),
-                currency: value["originalCurrency"],
-                date: value["rateDate"]
-              ),
-            else: gettext("Currency: EUR")
-
-        "description" ->
-          gettext("Description: %{description}", description: value)
-
-        "day" ->
-          gettext("Date: %{date}", date: displayed_day(value))
-
-        "paidByCreator" ->
-          gettext("Paid by: %{person}",
-            person:
-              if(value,
-                do: p["creatorName"],
-                else: p["recipientName"] || p["recipientEmail"] || gettext("Other person")
-              )
-          )
-
-        "creatorSplit" ->
-          gettext("Share of %{person}: %{split}",
-            person: p["creatorName"],
-            split: split_label(value)
-          )
-      end
-    end)
-  end
-
   @impl true
   def render(assigns) do
     assigns =
       assign(assigns,
-        balances:
-          Map.new(
-            assigns.sharing.connections,
-            &{&1["id"], Sharing.balance(assigns.current_user, &1["id"])}
-          ),
+        balances: assigns.sharing.balances,
         personal_options:
           Enum.reject(assigns.personal.expenses, fn e ->
             e.kind == "income" || Enum.any?(assigns.sharing.expenses, &(&1["entityID"] == e.id))
@@ -537,203 +391,23 @@ defmodule MoneyTrackWeb.SharedLive do
           >{gettext("Settle Up")}</button>
         </div>
       </section>
-      <.form
-        :if={@repayment_form}
-        for={@repayment_form}
-        id="repayment-form"
-        phx-submit="repay"
-        class="card border p-4"
-      >
-        <h2 class="text-xl font-semibold">{gettext("Settle Up")}</h2>
-        <p>
-          {if int_value(@repayment_form.params["balance"]) < 0,
-            do: gettext("You paid the other person"),
-            else: gettext("The other person paid you")}. {gettext(
-            "Only records a payment made outside Spendie. Budgets stay unchanged."
-          )}
-        </p>
-        <.input
-          :for={key <- [:id, :connectionID, :balance, :createdAt]}
-          field={@repayment_form[key]}
-          type="hidden"
-        />
-        <.currency_input field={@repayment_form[:amount]} label={gettext("Amount (€)")} required />
-        <.input
-          field={@repayment_form[:day]}
-          type="date"
-          phx-hook="LocalExpenseDay"
-          data-entry-id={@repayment_form[:id].value}
-          data-new="true"
-          label={gettext("Date")}
-          required
-        />
-        <.button phx-disable-with={gettext("Recording…")}>{gettext("Record Repayment")}</.button>
-        <button type="button" phx-click="cancel" class="btn">{gettext("Cancel")}</button>
-      </.form>
+      <.repayment_form :if={@repayment_form} repayment_form={@repayment_form} />
       <section class="card border p-4">
         <h2 class="text-xl font-semibold">{gettext("Share a Saved Expense")}</h2>
-        <.form for={@share_form} id="share-form" phx-submit="share">
-          <.input
-            field={@share_form[:id]}
-            type="select"
-            label={gettext("Expense")}
-            prompt={gettext("Choose a personal expense")}
-            options={@personal_options}
-            required
-          />
-          <.input
-            field={@share_form[:recipientID]}
-            type="select"
-            label={gettext("Existing connection (optional)")}
-            prompt={gettext("Invite by email")}
-            options={Enum.map(@sharing.connections, &{&1["otherName"], &1["otherID"]})}
-          />
-          <.input
-            field={@share_form[:recipientEmail]}
-            type="email"
-            label={gettext("Recipient email")}
-          />
-          <.input
-            field={@share_form[:paidByCreator]}
-            type="select"
-            label={gettext("Paid by")}
-            options={[{gettext("You"), "true"}, {gettext("Other person"), "false"}]}
-          />
-          <.input
-            field={@share_form[:creatorSplit]}
-            type="select"
-            label={gettext("Your share")}
-            options={[{gettext("All"), "all"}, {gettext("Half"), "half"}, {gettext("None"), "none"}]}
-          />
-          <p class="text-sm">
-            {gettext("Your proposed share counts in the original expense month immediately.")}
-          </p>
-          <.button phx-disable-with={gettext("Sharing…")}>{gettext("Share Expense")}</.button>
-        </.form>
+        <.share_form share_form={@share_form} sharing={@sharing} personal_options={@personal_options} />
       </section>
-      <.form
+      <.shared_edit_form
         :if={@edit_form}
-        for={@edit_form}
-        id="shared-edit-form"
-        phx-submit="save"
-        phx-change="edit_change"
-        class="card border p-4"
-      >
-        <h2 class="text-xl font-semibold">{gettext("Edit Shared Expense")}</h2>
-        <.input :for={key <- [:id, :revision]} field={@edit_form[key]} type="hidden" />
-        <.currency_input
-          field={@edit_form[:amount]}
-          label={gettext("Amount (%{currency})", currency: @edit_form[:currency].value || "EUR")}
-          required
-        />
-        <.input
-          field={@edit_form[:currency]}
-          type="select"
-          label={gettext("Currency")}
-          options={["EUR" | MoneyTrack.Currency.currencies()]}
-        />
-        <.input field={@edit_form[:description]} label={gettext("Description")} maxlength="500" />
-        <.input field={@edit_form[:day]} label={gettext("Date")} type="date" required />
-        <.input
-          field={@edit_form[:paidByCreator]}
-          type="select"
-          label={gettext("Paid by")}
-          options={[{gettext("Original creator"), "true"}, {gettext("Other participant"), "false"}]}
-        />
-        <.input
-          field={@edit_form[:creatorSplit]}
-          type="select"
-          label={gettext("Original creator's share")}
-          options={[{gettext("All"), "all"}, {gettext("Half"), "half"}, {gettext("None"), "none"}]}
-        />
-        <button type="submit" class="btn btn-primary" disabled={@waiting_for_rates}>
-          {if @waiting_for_rates, do: gettext("Saving…"), else: gettext("Save Shared Changes")}
-        </button>
-        <button type="button" phx-click="cancel" class="btn">{gettext("Cancel")}</button>
-      </.form>
-      <section
+        edit_form={@edit_form}
+        waiting_for_rates={@waiting_for_rates}
+      />
+      <.shared_expense_card
         :for={e <- @sharing.expenses}
         :if={is_nil(@person) || e["payload"]["connection"]["id"] == @person}
-        id={"shared-#{e["entityID"]}"}
-        class="card border p-4 space-y-2"
-      >
-        <h2>{e["payload"]["description"]}</h2>
-        <details :if={e["payload"]["conversion"]}>
-          <summary>{gettext("Original currency details")}</summary>
-          <p>
-            {MoneyTrack.Currency.original_input(e["payload"]["conversion"])} {e["payload"][
-              "conversion"
-            ]["originalCurrency"]} · 1 EUR = {e["payload"]["conversion"]["rate"]} · {gettext("ECB")} {e[
-              "payload"
-            ][
-              "conversion"
-            ]["rateDate"]}
-          </p>
-        </details>
-        <p>
-          {gettext("%{amount} total", amount: money(e["payload"]["amount"]))} · {displayed_day(
-            e["payload"]["day"]
-          )} · {if e["deleted"],
-            do: gettext("Deleted"),
-            else: sharing_status(e["payload"]["status"])}
-        </p>
-        <button :if={!e["deleted"]} phx-click="edit" phx-value-id={e["entityID"]} class="btn">{gettext(
-          "Edit Shared Expense"
-        )}</button>
-        <button
-          :if={!e["deleted"]}
-          phx-click="delete"
-          phx-value-id={e["entityID"]}
-          phx-value-revision={e["revision"]}
-          class="btn"
-          data-confirm={deletion_message(e, @balances)}
-        >{gettext("Delete Shared Expense")}</button>
-        <.form
-          :if={!e["deleted"]}
-          for={
-            to_form(
-              %{
-                "id" => e["entityID"],
-                "revision" => to_string(e["payload"]["assignmentRevision"]),
-                "categoryID" => e["payload"]["categoryID"]
-              },
-              as: :assignment
-            )
-          }
-          id={"assignment-#{e["entityID"]}"}
-          phx-submit="category"
-        >
-          <.input type="hidden" name="assignment[id]" value={e["entityID"]} />
-          <.input
-            type="hidden"
-            name="assignment[revision]"
-            value={e["payload"]["assignmentRevision"]}
-          />
-          <.input
-            type="select"
-            name="assignment[categoryID]"
-            value={e["payload"]["categoryID"]}
-            label={gettext("Your private category")}
-            options={
-              Enum.map(
-                @personal.categories,
-                &{category_label(&1, @personal.plans, @personal.budgets, e["payload"]["day"]["year"]),
-                 &1.id}
-              )
-            }
-          />
-          <.button>{gettext("Save Your Category")}</.button>
-        </.form>
-        <details>
-          <summary>{gettext("Shared History")}</summary>
-          <p :for={h <- e["payload"]["history"]}>
-            {h["actorName"]} · {history_action(h["action"])} · {h["at"]} · {change_text(
-              h["changes"],
-              e["payload"]
-            )}
-          </p>
-        </details>
-      </section>
+        expense={e}
+        personal={@personal}
+        balances={@balances}
+      />
       <section :if={@sharing.repayments != []} class="space-y-3">
         <h2 class="text-xl font-semibold">{gettext("Repayments")}</h2>
         <p

@@ -72,7 +72,7 @@ struct SharedHomeView: View {
                                     guard accepting.insert(invitation.id).inserted else { return }
                                     Task {
                                         defer { accepting.remove(invitation.id) }
-                                        do { try await store.update { try $0.acceptInvitation(invitation) } }
+                                        do { try await store.acceptInvitation(invitation) }
                                         catch { self.error = error.localizedDescription }
                                     }
                                 }
@@ -293,10 +293,8 @@ struct ShareExpenseForm: View {
                     Task {
                         defer { saving = false }
                         do {
-                            try await store.update {
-                                try $0.shareExpense(id, viewerID: account.userID, username: account.username,
+                            try await store.shareExpense(id, viewerID: account.userID, username: account.username,
                                     email: email, connection: connection, paidByUser: paid, split: split)
-                            }
                             dismiss()
                         } catch { self.error = error.localizedDescription }
                     }
@@ -372,10 +370,8 @@ struct SharedExpenseEditor: View {
                     Task {
                         defer { saving = false }
                         do {
-                            try await store.update {
-                                try $0.editSharedExpense(original, amount: euroAmount, description: text,
+                            try await store.editSharedExpense(original, amount: euroAmount, description: text,
                                     categoryID: category, day: day, paidByUser: paid, ownSplit: split, conversion: converted)
-                            }
                             dismiss()
                         } catch { self.error = error.localizedDescription }
                     }
@@ -438,19 +434,14 @@ struct SettleUpForm: View {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(saving) }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Record Repayment") {
-                    guard !saving, let parsed, let account = app.credential else { return }
-                    let connection = connection, day = ExpenseDay(date: date), confirmed = confirmedBalance
+                    guard !saving, let parsed, let account = app.credential, let confirmed = confirmedBalance else { return }
+                    let connection = connection, day = ExpenseDay(date: date)
                     saving = true
                     Task {
                         defer { saving = false }
                         do {
-                            try await store.update {
-                                guard try $0.sharedBalance(connection.id) == confirmed else {
-                                    throw ConnectionError.rejected(String(localized: "The balance changed. Close this form and review it before recording."))
-                                }
-                                try $0.recordRepayment(connection: connection, viewerID: account.userID,
-                                    username: account.username, amount: parsed, day: day)
-                            }
+                            try await store.recordRepayment(connection: connection, viewerID: account.userID,
+                                username: account.username, amount: parsed, day: day, confirmedBalance: confirmed)
                             dismiss()
                         } catch { self.error = error.localizedDescription }
                     }

@@ -87,10 +87,8 @@ struct YearlyPlanView: View {
         Task {
             defer { saving = false }
             do {
-                try await store.update {
-                    try $0.saveAnnualPlan(year: year, total: parsed, allocations: allocations,
+                try await store.saveAnnualPlan(year: year, total: parsed, allocations: allocations,
                         expectedRevision: revision, confirmedPlan: plan)
-                }
                 if self.year == year { load(force: true) }
             } catch { self.error = error.localizedDescription }
         }
@@ -165,10 +163,8 @@ struct CategoryEditor: View {
         Task {
             defer { saving = false }
             do {
-                let id = try await store.update {
-                    try $0.saveCategory(id: id, name: name, year: year, annualAmount: amount,
+                let id = try await store.saveCategory(id: id, name: name, year: year, annualAmount: amount,
                         planSnapshot: snapshot, expectedPlanRevision: revision)
-                }
                 onSaved?(id)
                 dismiss()
             } catch { self.error = error.localizedDescription }

@@ -319,59 +319,8 @@ defmodule MoneyTrack.Sharing do
     end
   end
 
-  def expense_envelope(user, e) do
-    unless allowed?(user, e), do: Repo.rollback(:not_found)
-    assignment = Repo.get_by!(Assignment, expense_id: e.id, user_id: user.id)
-    category = Repo.get!(Category, assignment.category_id)
-
-    annual =
-      Repo.get_by(YearBudget,
-        user_id: user.id,
-        category_id: category.id,
-        year: e.expense_date.year
-      )
-
-    history =
-      Repo.all(
-        from(h in History,
-          where: h.expense_id == ^e.id,
-          order_by: [asc: h.inserted_at, asc: h.revision]
-        )
-      )
-
-    payload =
-      Map.merge(common(e), %{
-        "id" => e.id,
-        "viewerID" => user.id,
-        "creatorID" => e.creator_id,
-        "recipientID" => e.recipient_id,
-        "creatorName" => Repo.get!(User, e.creator_id).username,
-        "recipientName" => if(e.recipient_id, do: Repo.get!(User, e.recipient_id).username),
-        "recipientEmail" => e.recipient_email,
-        "status" => e.status,
-        "deleted" => e.deleted_at != nil,
-        "createdAt" => iso(e.client_created_at),
-        "categoryID" => assignment.category_id,
-        "assignmentRevision" => assignment.revision,
-        "revision" => e.revision,
-        "connection" =>
-          if(e.connection_id, do: connection_value(user, Repo.get!(Connection, e.connection_id))),
-        "bootstrapRecords" =>
-          Enum.map(Enum.reject([category, annual], &is_nil/1), &Ledger.envelope/1),
-        "history" =>
-          Enum.map(history, fn h ->
-            %{
-              "id" => h.id,
-              "actorName" => Repo.get!(User, h.actor_id).username,
-              "action" => h.action,
-              "at" => iso(h.inserted_at),
-              "changes" => h.changes
-            }
-          end)
-      })
-
-    record("shared_expense", e.id, e.revision, e.deleted_at != nil, payload)
-  end
+  def expense_envelope(user, e),
+    do: MoneyTrack.Sharing.ReadModel.expense_envelopes(user, [e]) |> hd()
 
   def assignment_envelope(a),
     do:
@@ -380,20 +329,7 @@ defmodule MoneyTrack.Sharing do
         "categoryID" => a.category_id
       })
 
-  defp invitation_envelope(e),
-    do:
-      record(
-        "sharing_invitation",
-        e.id,
-        e.revision,
-        e.status != "pending" || e.deleted_at != nil,
-        %{
-          "id" => e.id,
-          "senderName" => Repo.get!(User, e.creator_id).username,
-          "email" => e.recipient_email,
-          "createdAt" => iso(e.client_created_at)
-        }
-      )
+  defp invitation_envelope(e), do: MoneyTrack.Sharing.ReadModel.invitation_envelopes([e]) |> hd()
 
   def repayment_envelope(user, r) do
     c = connection!(user, r.connection_id)
@@ -421,15 +357,7 @@ defmodule MoneyTrack.Sharing do
       "payload" => payload
     }
 
-  defp common(e),
-    do: %{
-      "conversion" => e.conversion,
-      "amount" => e.amount,
-      "description" => e.description,
-      "day" => day_value(e.expense_date),
-      "paidByCreator" => e.paid_by_creator,
-      "creatorSplit" => e.creator_split
-    }
+  defp common(e), do: MoneyTrack.Sharing.ReadModel.common(e)
 
   defp add_history(e, user, action, changes),
     do:
@@ -441,66 +369,9 @@ defmodule MoneyTrack.Sharing do
         changes: changes
       })
 
-  def snapshot(user) do
-    email = Repo.get_by(VerifiedEmail, user_id: user.id)
-
-    expenses =
-      Repo.all(
-        from(e in SharedExpense, where: e.creator_id == ^user.id or e.recipient_id == ^user.id)
-      )
-
-    invitations =
-      if email,
-        do:
-          Repo.all(
-            from(e in SharedExpense,
-              where:
-                e.recipient_email == ^email.address and e.status == "pending" and
-                  is_nil(e.deleted_at) and e.creator_id != ^user.id
-            )
-          ),
-        else: []
-
-    connections =
-      Repo.all(from(c in Connection, where: c.user_low == ^user.id or c.user_high == ^user.id))
-
-    ids = Enum.map(connections, & &1.id)
-    repayments = Repo.all(from(r in Repayment, where: r.connection_id in ^ids))
-
-    %{
-      expenses: Enum.map(expenses, &expense_envelope(user, &1)),
-      invitations: Enum.map(invitations, &invitation_envelope/1),
-      connections: Enum.map(connections, &connection_value(user, &1)),
-      repayments: Enum.map(repayments, &repayment_envelope(user, &1))
-    }
-  end
-
-  def projected_expenses(user) do
-    Repo.all(
-      from(e in SharedExpense,
-        where: (e.creator_id == ^user.id or e.recipient_id == ^user.id) and is_nil(e.deleted_at)
-      )
-    )
-    |> Enum.map(fn e ->
-      assignment = Repo.get_by!(Assignment, expense_id: e.id, user_id: user.id)
-      share = amounts(user, e)["personalShare"]
-
-      %Expense{
-        id: e.id,
-        user_id: user.id,
-        category_id: assignment.category_id,
-        amount: e.amount,
-        personal_share: share,
-        description: e.description,
-        expense_date: e.expense_date,
-        client_created_at: e.client_created_at,
-        inserted_at: e.inserted_at,
-        revision: e.revision,
-        conversion: e.conversion,
-        currency: "EUR"
-      }
-    end)
-  end
+  def snapshot(user), do: MoneyTrack.Sharing.ReadModel.snapshot(user)
+  def connections(user), do: MoneyTrack.Sharing.ReadModel.connections(user)
+  def projected_expenses(user), do: MoneyTrack.Sharing.ReadModel.projected_expenses(user)
 
   def balance(user, connection_id) do
     expenses =

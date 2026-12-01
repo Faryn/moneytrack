@@ -44,7 +44,7 @@ final class SyncFaultTests: XCTestCase {
         try await store.receive(.init(changes: [category, shared], cursor: "seed", hasMore: false))
         XCTAssertEqual(expenseRoute.detail(in: store.snapshot), .expense(expense.id))
         XCTAssertNil(repaymentRoute.detail(in: store.snapshot))
-        try await store.update { try $0.saveCategory(name: "Still uploading", year: 2026, annualAmount: nil) }
+        try await store.saveCategory(name: "Still uploading", year: 2026, annualAmount: nil)
         XCTAssertEqual(try store.snapshot.sharedBalance(person.id), 3900)
 
         let sync = Task { await session.synchronize() }
@@ -57,6 +57,16 @@ final class SyncFaultTests: XCTestCase {
         XCTAssertEqual(try store.snapshot.sharedBalance(person.id), 2400)
         XCTAssertEqual(store.snapshot.pendingChanges.count, 1)
         XCTAssertNotNil(session.lastBalanceCheck)
+        let committed = store.snapshot.saveCount
+        do {
+            try await store.recordRepayment(connection: person, viewerID: account.userID,
+                username: "Tester", amount: 3900, day: day, confirmedBalance: 3900)
+            XCTFail("A repayment must recheck the balance on the database executor")
+        } catch {
+            XCTAssertEqual(store.snapshot.saveCount, committed)
+            XCTAssertEqual(store.snapshot.repayments.map(\.id), [repayment.id])
+            XCTAssertEqual(store.snapshot.pendingChanges.count, 1)
+        }
         await upload.resume()
         await sync.value
         XCTAssertTrue(store.snapshot.pendingChanges.isEmpty)
@@ -94,28 +104,16 @@ final class SyncFaultTests: XCTestCase {
         XCTAssertNil(offline.lastBalanceCheck)
     }
 
-    func testDatabaseWorkDoesNotBlockMainActorAndPublishesAfterCommit() async throws {
+    func testTypedMutationPublishesCommittedDataAndOutbox() async throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }
         let store = try await LedgerSession.open(root: root, namespace: .localDevice, today: nil)
-        let (started, signal) = AsyncStream<Bool>.makeStream()
-        let release = DispatchSemaphore(value: 0)
-        let save = Task {
-            try await store.update { store in
-                signal.yield(Thread.isMainThread)
-                signal.finish()
-                guard release.wait(timeout: .now() + 3) == .success else { throw URLError(.timedOut) }
-                return try store.saveCategory(name: "Test", year: 2026, annualAmount: nil)
-            }
-        }
-        var iterator = started.makeAsyncIterator()
-        let onMain = await iterator.next()
-        XCTAssertEqual(onMain, false)
-        XCTAssertTrue(store.snapshot.categories.isEmpty)
-        release.signal()
-        let id = try await save.value
+        let id = try await store.saveCategory(name: "Test", year: 2026, annualAmount: nil)
         XCTAssertEqual(store.snapshot.categories.map(\.id), [id])
         XCTAssertEqual(store.snapshot.pendingChanges.map(\.entityID), [id])
+        let reopened = try await LedgerSession.open(root: root, namespace: .localDevice, today: nil)
+        XCTAssertEqual(reopened.snapshot.categories, store.snapshot.categories)
+        XCTAssertEqual(reopened.snapshot.pendingChanges, store.snapshot.pendingChanges)
     }
 
     func testEmptyPagePersistsCursorWithoutPublishingLedger() async throws {
@@ -128,7 +126,7 @@ final class SyncFaultTests: XCTestCase {
 
         try await store.receive(.init(changes: [], cursor: "empty-page", hasMore: false))
         let reopened = try await LedgerSession.open(root: root, namespace: .localDevice, today: nil)
-        let savedCursor = try await reopened.perform { try $0.cursor }
+        let savedCursor = try await reopened.pullCursor()
         XCTAssertEqual(savedCursor, "empty-page")
         await fulfillment(of: [updated], timeout: 0.05)
     }
@@ -141,8 +139,8 @@ final class SyncFaultTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         let session = try await openSession(root, credential: account, transport: transport)
         let store = try XCTUnwrap(session.store)
-        try await store.update { try $0.saveCategory(name: "Offline category", year: 2026, annualAmount: nil) }
-        let prepared = try await store.perform { try $0.prepareNextOperation() }
+        try await store.saveCategory(name: "Offline category", year: 2026, annualAmount: nil)
+        let prepared = try await store.prepareNextOperation()
         let frozen = try XCTUnwrap(prepared).1
 
         await session.synchronize()
@@ -163,15 +161,15 @@ final class SyncFaultTests: XCTestCase {
         let session = try await openSession(root, credential: credential("timeout"),
             transport: FaultTransport(push: { data, _ in try await uploads.push(data) }))
         let store = try XCTUnwrap(session.store)
-        try await store.update { try $0.saveCategory(name: "Pending category", year: 2026, annualAmount: nil) }
-        let prepared = try await store.perform { try $0.prepareNextOperation() }
+        try await store.saveCategory(name: "Pending category", year: 2026, annualAmount: nil)
+        let prepared = try await store.prepareNextOperation()
         let frozen = try XCTUnwrap(prepared).1
 
         await session.synchronize()
 
         let result = await uploads.result()
         XCTAssertEqual(result.requests, [frozen, frozen, frozen])
-        let pending = try await store.perform { try $0.prepareNextOperation()?.1 }
+        let pending = try await store.prepareNextOperation()?.1
         XCTAssertEqual(pending, frozen)
         XCTAssertTrue(store.snapshot.issues.isEmpty)
         XCTAssertFalse(session.isSyncing)
@@ -196,7 +194,7 @@ final class SyncFaultTests: XCTestCase {
 
         let cursors = await pages.requests
         XCTAssertEqual(cursors, [nil, "page-one"])
-        let savedCursor = try await store.perform { try $0.cursor }
+        let savedCursor = try await store.pullCursor()
         XCTAssertEqual(savedCursor, "page-one")
         XCTAssertEqual(store.snapshot.categories.map(\.id), [first.entityID])
         XCTAssertFalse(session.isSyncing)
@@ -220,7 +218,7 @@ final class SyncFaultTests: XCTestCase {
 
         let cursors = await pages.requests
         XCTAssertEqual(cursors, [nil, "page-one", "page-one"])
-        let savedCursor = try await store.perform { try $0.cursor }
+        let savedCursor = try await store.pullCursor()
         XCTAssertEqual(savedCursor, "page-two")
         XCTAssertEqual(Set(store.snapshot.categories.map(\.id)), [first.entityID, second.entityID])
         XCTAssertNil(session.syncError)
@@ -241,8 +239,8 @@ final class SyncFaultTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         let session = try await openSession(root, credential: oldAccount, transport: transport)
         let oldStore = try XCTUnwrap(session.store)
-        try await oldStore.update { try $0.saveCategory(name: "Pending on old account", year: 2026, annualAmount: nil) }
-        let prepared = try await oldStore.perform { try $0.prepareNextOperation() }
+        try await oldStore.saveCategory(name: "Pending on old account", year: 2026, annualAmount: nil)
+        let prepared = try await oldStore.prepareNextOperation()
         let frozen = try XCTUnwrap(prepared).1
         let oldSync = Task { await session.synchronize() }
         defer { Task { await oldRequest.resume(); await newRequest.resume() } }
@@ -257,7 +255,7 @@ final class SyncFaultTests: XCTestCase {
 
         XCTAssertTrue(session.isSyncing)
         XCTAssertEqual(session.credential, newAccount)
-        let pending = try await oldStore.perform { try $0.prepareNextOperation()?.1 }
+        let pending = try await oldStore.prepareNextOperation()?.1
         XCTAssertEqual(pending, frozen)
         XCTAssertTrue(try XCTUnwrap(session.store).snapshot.categories.isEmpty)
         await newRequest.resume()
@@ -303,7 +301,7 @@ final class SyncFaultTests: XCTestCase {
             }
         ))
         let source = try XCTUnwrap(session.store)
-        let original = try await source.update { try $0.saveCategory(name: "Local", year: 2026, annualAmount: nil) }
+        let original = try await source.saveCategory(name: "Local", year: 2026, annualAmount: nil)
         var copying = false
         let signIn = Task {
             try await session.signIn(server: account.server.absoluteString, username: account.username,

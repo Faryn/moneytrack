@@ -88,11 +88,7 @@ final class AppSession {
                 try await pullAll(into: destination, credential: signedIn, generation: started)
                 try checkCurrent(started)
                 let root = self.root, namespace = localNamespace, today = fixedToday
-                try await destination.update { store in
-                    let container = try LedgerPersistence.container(root: root, namespace: namespace)
-                    let source = try LedgerStore(container: container, today: today)
-                    try store.importLocal(source)
-                }
+                try await destination.importLocal(root: root, namespace: namespace, today: today)
                 try checkCurrent(started)
             }
             try vault.write(signedIn)
@@ -263,15 +259,15 @@ final class AppSession {
     }
 
     private func pushAll(from store: LedgerSession, credential: SessionCredential, generation started: Int) async throws {
-        while let (id, data) = try await store.perform({ try $0.prepareNextOperation() }) {
+        while let (id, data) = try await store.prepareNextOperation() {
             try checkCurrent(started)
             do {
                 let record = try await transport.push(data, credential: credential)
                 try checkCurrent(started)
-                try await store.update { try $0.acknowledge(id, record: record) }
+                try await store.acknowledge(id, record: record)
             } catch let issue as ServerRejection {
                 try checkCurrent(started)
-                try await store.update { try $0.recordIssue(id, message: issue.message, current: issue.current) }
+                try await store.recordIssue(id, message: issue.message, current: issue.current)
             }
         }
     }
@@ -279,7 +275,7 @@ final class AppSession {
     private func pullAll(into store: LedgerSession, credential: SessionCredential, generation started: Int) async throws {
         var restarted = false
         var seenCursors = Set<String>()
-        var cursor = try await store.perform { try $0.cursor }
+        var cursor = try await store.pullCursor()
         if let cursor { seenCursors.insert(cursor) }
         repeat {
             try checkCurrent(started)
@@ -290,7 +286,7 @@ final class AppSession {
                 guard !restarted else { throw ConnectionError.invalidCursor }
                 restarted = true
                 seenCursors.removeAll()
-                try await store.perform { try $0.restartPull() }
+                try await store.restartPull()
                 cursor = nil
                 continue
             }

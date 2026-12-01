@@ -172,7 +172,7 @@ defmodule MoneyTrackWeb.PlanLive do
   end
 
   defp reload(socket) do
-    ledger = Ledger.snapshot(socket.assigns.current_user)
+    ledger = Ledger.category_snapshot(socket.assigns.current_user)
 
     assign(socket,
       ledger: ledger,

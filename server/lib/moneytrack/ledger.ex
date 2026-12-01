@@ -205,31 +205,11 @@ defmodule MoneyTrack.Ledger do
     end
   end
 
-  def snapshot(%User{} = user) do
-    {:ok, snapshot} =
-      Repo.transaction(fn ->
-        %{
-          categories:
-            Repo.all(
-              from(c in Category,
-                where: c.user_id == ^user.id and not c.archived,
-                order_by: c.name_key
-              )
-            ),
-          plans: Repo.all(from(p in BudgetPlan, where: p.user_id == ^user.id)),
-          budgets: Repo.all(from(b in YearBudget, where: b.user_id == ^user.id)),
-          expenses:
-            Repo.all(
-              from(e in Expense,
-                where: e.user_id == ^user.id and is_nil(e.deleted_at),
-                order_by: [desc: e.expense_date, desc: e.inserted_at]
-              )
-            ) ++ MoneyTrack.Sharing.projected_expenses(user)
-        }
-      end)
-
-    snapshot
-  end
+  defdelegate snapshot(user), to: MoneyTrack.Ledger.Queries
+  defdelegate budget_snapshot(user, year), to: MoneyTrack.Ledger.Queries
+  defdelegate personal_snapshot(user), to: MoneyTrack.Ledger.Queries
+  defdelegate personal_expense(user, id), to: MoneyTrack.Ledger.Queries
+  defdelegate category_snapshot(user), to: MoneyTrack.Ledger.Queries
 
   def envelope(%Category{} = c) do
     payload = %{"id" => c.id, "name" => c.name}

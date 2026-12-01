@@ -185,10 +185,8 @@ struct ExpenseForm: View {
         Task {
             defer { saving = false }
             do {
-                try await store.update {
-                    try $0.saveExpense(id: id, amount: euroAmount, description: text, categoryID: category,
+                try await store.saveExpense(id: id, amount: euroAmount, description: text, categoryID: category,
                         day: day, expectedRevision: revision, conversion: conversion, sharing: sharing, kind: kind)
-                }
                 dismiss()
                 onSaved?()
             } catch { self.error = error.localizedDescription }
@@ -438,10 +436,8 @@ struct QuickExpenseEntry: View {
         Task {
             defer { saving = false }
             do {
-                try await store.update {
-                    try $0.saveExpense(amount: euroAmount, description: text,
+                try await store.saveExpense(amount: euroAmount, description: text,
                         categoryID: category, day: day, conversion: conversion, sharing: sharing)
-                }
                 dismiss()
             } catch { self.error = error.localizedDescription }
         }

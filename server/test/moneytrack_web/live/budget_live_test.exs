@@ -98,6 +98,47 @@ defmodule MoneyTrackWeb.BudgetLiveTest do
     assert has_element?(view, "a[href='/plan?year=2027']")
   end
 
+  test "changing calendar years reloads bookings and resets carryover", %{conn: conn} do
+    import MoneyTrack.Fixtures
+    alias MoneyTrack.Ledger
+    user = user()
+    {category, _} = category(user)
+
+    for year <- [2025, 2026] do
+      {:ok, _} =
+        Ledger.apply_operation(
+          user,
+          operation("year_budget", %{
+            "id" => Ecto.UUID.generate(),
+            "categoryID" => category["entityID"],
+            "year" => year,
+            "amount" => 120_000
+          })
+        )
+    end
+
+    old =
+      expense(category["entityID"], 130_000)
+      |> Map.put("day", %{"year" => 2025, "month" => 12, "day" => 31})
+
+    {:ok, old} = Ledger.apply_operation(user, operation("expense", old))
+
+    {:ok, current} =
+      Ledger.apply_operation(user, operation("expense", expense(category["entityID"], 7800)))
+
+    {:ok, token, _} = MoneyTrack.Accounts.create_session(user, "browser", "Test browser")
+    {:ok, view, _} = live(init_test_session(conn, %{session_token: token}), "/?month=2025-12")
+    assert has_element?(view, "#expense-#{old["entityID"]}")
+    assert has_element?(view, "#total-remaining", "−€100.00")
+    render_patch(view, "/?month=2026-01")
+    refute has_element?(view, "#expense-#{old["entityID"]}")
+    assert has_element?(view, "#expense-#{current["entityID"]}")
+    assert has_element?(view, "#total-remaining", "€22.00")
+    render_patch(view, "/?month=2025-12")
+    assert has_element?(view, "#expense-#{old["entityID"]}")
+    assert has_element?(view, "#total-remaining", "−€100.00")
+  end
+
   test "legacy budget rejection rolls back a new category", %{conn: conn} do
     import MoneyTrack.Fixtures
     alias MoneyTrack.Ledger

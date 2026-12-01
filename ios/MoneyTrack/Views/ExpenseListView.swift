@@ -178,7 +178,7 @@ struct ExpenseDetailView: View {
                 Task {
                     defer { saving = false }
                     do {
-                        try await store.update { try $0.deleteExpense(id) }
+                        try await store.deleteExpense(id)
                         dismiss()
                     }
                     catch { self.error = error.localizedDescription }

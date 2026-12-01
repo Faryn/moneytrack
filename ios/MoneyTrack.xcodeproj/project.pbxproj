@@ -61,6 +61,9 @@
 		5931BCE3A5304EAE91C80003 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5931BCE3A5304EAE91C80007 /* NotificationService.swift */; };
 		5931BCE3A5304EAE91C80004 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 5931BCE3A5304EAE91C80008 /* Localizable.xcstrings */; };
 		5931BCE3A5304EAE91C80005 /* SharedAlerts.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 5931BCE3A5304EAE91C8000B /* SharedAlerts.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		CCAC845ABB175E9FBF3B6484 /* LedgerRecords.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA6CECFE0F1A5F5CACE780C8 /* LedgerRecords.swift */; };
+		D64ED591EF9A595DB8BBAB23 /* LedgerConflictResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3B7F42B97595FC5A36080AD /* LedgerConflictResolver.swift */; };
+		029F82F375BB5B83954EAD7A /* LedgerReadModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEA1324E366F5502882A5B32 /* LedgerReadModel.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -160,6 +163,9 @@
 		5931BCE3A5304EAE91C80009 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		5931BCE3A5304EAE91C8000A /* SharedAlerts.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SharedAlerts.entitlements; sourceTree = "<group>"; };
 		5931BCE3A5304EAE91C8000B /* SharedAlerts.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = SharedAlerts.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		FA6CECFE0F1A5F5CACE780C8 /* LedgerRecords.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerRecords.swift; sourceTree = "<group>"; };
+		B3B7F42B97595FC5A36080AD /* LedgerConflictResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerConflictResolver.swift; sourceTree = "<group>"; };
+		AEA1324E366F5502882A5B32 /* LedgerReadModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerReadModel.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -293,6 +299,7 @@
 			isa = PBXGroup;
 			children = (
 				23F0A34BFCEEC6C012AD747B /* LedgerValues.swift */,
+				AEA1324E366F5502882A5B32 /* LedgerReadModel.swift */,
 				E6DAE23BCFCA94BD81136303 /* SharedMath.swift */,
 				45C23CA899AFFF0B094BF437 /* SharingValues.swift */,
 				23DD7AD655C4FE3DB9E50748 /* AnnualBudgetPlan.swift */,
@@ -333,6 +340,8 @@
 				2BCBC1AEE42C96167005F0B9 /* LedgerSchema.swift */,
 				AB3DBB58CFB035F1A22C4887 /* LedgerStore.swift */,
 				B77944CABA3C40A58FA8AEC4 /* LedgerSession.swift */,
+				B3B7F42B97595FC5A36080AD /* LedgerConflictResolver.swift */,
+				FA6CECFE0F1A5F5CACE780C8 /* LedgerRecords.swift */,
 				B9E56F7974004A89AFF1A0A4 /* LedgerSyncStorage.swift */,
 			);
 			path = Persistence;
@@ -545,6 +554,9 @@
 				F6E93AF88F918A2243682093 /* LedgerSchema.swift in Sources */,
 				8E6083FAB95321EC821FB16F /* LedgerStore.swift in Sources */,
 				90A37089CD234D3F851596CB /* LedgerSession.swift in Sources */,
+				029F82F375BB5B83954EAD7A /* LedgerReadModel.swift in Sources */,
+				D64ED591EF9A595DB8BBAB23 /* LedgerConflictResolver.swift in Sources */,
+				CCAC845ABB175E9FBF3B6484 /* LedgerRecords.swift in Sources */,
 				4108B1091D014649959CDF88 /* LedgerSyncStorage.swift in Sources */,
 				3858077738CE2E0668B6E263 /* AppRootView.swift in Sources */,
 				6F0FE8ACB6FF1C72B447FDE9 /* CommonViews.swift in Sources */,
@@ -694,7 +706,7 @@
 		70E551142FAFE330B8DA1638 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CURRENT_PROJECT_VERSION = 8;
+				CURRENT_PROJECT_VERSION = 9;
 				MARKETING_VERSION = 0.2.2;
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
@@ -779,7 +791,7 @@
 		BCEFE18C0AF64B4189B4FB37 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CURRENT_PROJECT_VERSION = 8;
+				CURRENT_PROJECT_VERSION = 9;
 				MARKETING_VERSION = 0.2.2;
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;

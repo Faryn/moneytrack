@@ -296,7 +296,7 @@ private struct SyncReviewDetail: View {
         Task {
             defer { resolving = false }
             do {
-                try await store.update { try $0.resolve(issue, keepLocal: keep) }
+                try await store.resolve(issue, keepLocal: keep)
                 dismiss()
             } catch { self.error = error.localizedDescription }
         }

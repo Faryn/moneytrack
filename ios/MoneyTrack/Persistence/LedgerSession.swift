@@ -53,13 +53,13 @@ actor LedgerDatabase {
         return LedgerSnapshot(store)
     }
 
-    func perform<Result: Sendable>(_ work: @Sendable (LedgerStore) throws -> Result) throws -> Result {
+    fileprivate func perform<Result: Sendable>(_ work: @Sendable (LedgerStore) throws -> Result) throws -> Result {
         try Task.checkCancellation()
         guard let store else { throw ConnectionError.invalidData }
         return try work(store)
     }
 
-    func update<Result: Sendable>(_ work: @Sendable (LedgerStore) throws -> Result) throws -> (Result, LedgerSnapshot, Int) {
+    fileprivate func update<Result: Sendable>(_ work: @Sendable (LedgerStore) throws -> Result) throws -> (Result, LedgerSnapshot, Int) {
         try Task.checkCancellation()
         guard let store else { throw ConnectionError.invalidData }
         let result = try work(store)
@@ -95,13 +95,85 @@ final class LedgerSession {
         snapshot.revisions[RemoteRecord.key(entity, id)] ?? 0
     }
 
+    @discardableResult
+    func saveCategory(id: UUID? = nil, name: String, year: Int, annualAmount: Int64?, planSnapshot: AnnualBudgetPlan? = nil, expectedPlanRevision: Int64? = nil) async throws -> UUID {
+        try await update { try $0.saveCategory(id: id, name: name, year: year, annualAmount: annualAmount, planSnapshot: planSnapshot, expectedPlanRevision: expectedPlanRevision) }
+    }
+
+    @discardableResult
+    func saveExpense(id: UUID? = nil, amount: Int64, description: String, categoryID: UUID?, day: ExpenseDay, expectedRevision: Int64? = nil, conversion: CurrencyConversion? = nil, sharing: NewExpenseSharing? = nil, kind: BookingKind? = nil) async throws -> UUID {
+        try await update { try $0.saveExpense(id: id, amount: amount, description: description, categoryID: categoryID, day: day, expectedRevision: expectedRevision, conversion: conversion, sharing: sharing, kind: kind) }
+    }
+
+    func deleteExpense(_ id: UUID) async throws {
+        try await update { try $0.deleteExpense(id) }
+    }
+
+    func shareExpense(_ id: UUID, viewerID: UUID, username: String, email: String,
+                      connection: SharingConnection?, paidByUser: Bool, split: PersonalSplit) async throws {
+        try await update { try $0.shareExpense(id, viewerID: viewerID, username: username, email: email, connection: connection, paidByUser: paidByUser, split: split) }
+    }
+
+    func acceptInvitation(_ invitation: SharingInvitation) async throws {
+        try await update { try $0.acceptInvitation(invitation) }
+    }
+
+    func editSharedExpense(_ original: SharedExpenseValue, amount: Int64, description: String, categoryID: UUID,
+                           day: ExpenseDay, paidByUser: Bool, ownSplit: PersonalSplit, conversion: CurrencyConversion? = nil) async throws {
+        try await update { try $0.editSharedExpense(original, amount: amount, description: description, categoryID: categoryID, day: day, paidByUser: paidByUser, ownSplit: ownSplit, conversion: conversion) }
+    }
+
+    func saveAnnualPlan(year: Int, total: Int64, allocations: [CategoryAllocation], expectedRevision: Int64? = nil, confirmedPlan: AnnualBudgetPlan? = nil) async throws {
+        try await update { try $0.saveAnnualPlan(year: year, total: total, allocations: allocations, expectedRevision: expectedRevision, confirmedPlan: confirmedPlan) }
+    }
+
+    func resolve(_ issue: SyncIssue, keepLocal: Bool) async throws {
+        try await update { try $0.resolve(issue, keepLocal: keepLocal) }
+    }
+
+    func acknowledge(_ id: UUID, record: RemoteRecord) async throws {
+        try await update { try $0.acknowledge(id, record: record) }
+    }
+
+    func recordIssue(_ id: UUID, message: String, current: RemoteRecord?) async throws {
+        try await update { try $0.recordIssue(id, message: message, current: current) }
+    }
+
+    func recordRepayment(connection: SharingConnection, viewerID: UUID, username: String,
+                         amount: Int64, day: ExpenseDay, confirmedBalance: Int64) async throws {
+        try await update {
+            try $0.recordRepayment(connection: connection, viewerID: viewerID, username: username,
+                                   amount: amount, day: day, confirmedBalance: confirmedBalance)
+        }
+    }
+
+    func importLocal(root: URL?, namespace: StoreNamespace, today: Date?) async throws {
+        try await update { store in
+            let container = try LedgerPersistence.container(root: root, namespace: namespace)
+            let source = try LedgerStore(container: container, today: today)
+            try store.importLocal(source)
+        }
+    }
+
+    func prepareNextOperation() async throws -> (UUID, Data)? {
+        try await perform { try $0.prepareNextOperation() }
+    }
+
+    func pullCursor() async throws -> String? {
+        try await perform { try $0.cursor }
+    }
+
+    func restartPull() async throws {
+        try await perform { try $0.restartPull() }
+    }
+
     // Operations such as freezing an outbox request do not change the published ledger.
-    func perform<Result: Sendable>(_ work: @Sendable (LedgerStore) throws -> Result) async throws -> Result {
+    private func perform<Result: Sendable>(_ work: @Sendable (LedgerStore) throws -> Result) async throws -> Result {
         try await database.perform(work)
     }
 
     @discardableResult
-    func update<Result: Sendable>(_ work: @Sendable (LedgerStore) throws -> Result) async throws -> Result {
+    private func update<Result: Sendable>(_ work: @Sendable (LedgerStore) throws -> Result) async throws -> Result {
         let (result, next, revision) = try await database.update(work)
         if revision > version {
             version = revision

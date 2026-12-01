@@ -59,16 +59,14 @@ final class ConnectedAPITests: XCTestCase {
         let session = AppSession(vault: vault, transport: transport, root: aRoot)
         try await session.open()
         let expiringStore = try XCTUnwrap(session.store)
-        try await expiringStore.update {
-            try $0.saveExpense(amount: 5000, description: "Saved after session expired",
+        try await expiringStore.saveExpense(amount: 5000, description: "Saved after session expired",
                 categoryID: category, day: ExpenseDay(iso: "2026-01-15"))
-        }
         await session.synchronize()
         let deadline = Date.now.addingTimeInterval(10)
         while !session.needsAuthentication && Date.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertTrue(session.needsAuthentication)
         XCTAssertEqual(session.store?.snapshot.pendingChanges.count, 1)
-        let prepared = try await expiringStore.perform { try $0.prepareNextOperation() }
+        let prepared = try await expiringStore.prepareNextOperation()
         let preserved = try XCTUnwrap(prepared)
         try await session.signIn(server: address, username: "native-core-fixture", password: "fixture-passphrase-2026", copyLocal: false)
         let syncDeadline = Date.now.addingTimeInterval(10)
@@ -152,7 +150,7 @@ final class ConnectedAPITests: XCTestCase {
         XCTAssertEqual(peer.expenses.map(\.id), [independent])
 
         let issue = try XCTUnwrap(store.snapshot.issues.first)
-        try await store.update { try $0.resolve(issue, keepLocal: false) }
+        try await store.resolve(issue, keepLocal: false)
         try await waitForSync(session)
         try await pump(peer, transport, second)
         XCTAssertEqual(Set(peer.expenses.map(\.id)), [waiting, independent])

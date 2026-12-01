@@ -1,5 +1,7 @@
 defmodule MoneyTrackWeb.BudgetLive do
   use MoneyTrackWeb, :live_view
+  alias MoneyTrackWeb.BookingForm
+  import MoneyTrackWeb.BookingComponents
   alias MoneyTrack.Ledger
 
   @impl true
@@ -38,7 +40,7 @@ defmodule MoneyTrackWeb.BudgetLive do
     socket =
       if month == socket.assigns.month,
         do: socket,
-        else: socket |> assign(:month, month) |> assign_monthly_summary()
+        else: socket |> assign(:month, month) |> reload()
 
     socket = if changed_year && blank, do: new_budget(socket), else: socket
     {:noreply, socket}
@@ -49,7 +51,7 @@ defmodule MoneyTrackWeb.BudgetLive do
 
   @impl true
   def handle_async(:expense_rates, {:ok, {params, rates}}, socket) do
-    if socket.assigns.waiting_for_rates && params == socket.assigns.expense_form.params do
+    if BookingForm.current_draft?(socket, :expense_form, params) do
       save_expense(assign(socket, waiting_for_rates: false), params, fn -> rates end)
     else
       {:noreply, socket}
@@ -67,7 +69,7 @@ defmodule MoneyTrackWeb.BudgetLive do
     do: {:noreply, push_patch(socket, to: ~p"/?#{%{month: month}}")}
 
   def handle_event("edit_expense", %{"id" => id}, socket) do
-    socket = cancel_expense_rates(socket)
+    socket = BookingForm.cancel_rates(socket)
 
     if Enum.any?(socket.assigns.ledger.expenses, &(&1.id == id)) &&
          MoneyTrack.Repo.get(MoneyTrack.Sharing.SharedExpense, id) do
@@ -78,33 +80,7 @@ defmodule MoneyTrackWeb.BudgetLive do
           {:noreply, put_flash(socket, :error, gettext("That expense is no longer available."))}
 
         expense ->
-          payload = Ledger.envelope(expense)["payload"]
-
-          {:noreply,
-           assign(
-             socket,
-             :expense_form,
-             to_form(
-               %{
-                 "id" => id,
-                 "operationID" => Ecto.UUID.generate(),
-                 "revision" => to_string(expense.revision),
-                 "amount" =>
-                   if(expense.conversion,
-                     do: MoneyTrack.Currency.original_input(expense.conversion),
-                     else: input_amount(expense.amount)
-                   ),
-                 "currency" =>
-                   if(expense.conversion, do: expense.conversion["originalCurrency"], else: "EUR"),
-                 "kind" => expense.kind,
-                 "description" => expense.description,
-                 "categoryID" => expense.category_id,
-                 "day" => Date.to_iso8601(expense.expense_date),
-                 "createdAt" => payload["createdAt"]
-               },
-               as: :expense
-             )
-           )}
+          {:noreply, assign(socket, :expense_form, BookingForm.personal(expense))}
       end
     end
   end
@@ -113,7 +89,7 @@ defmodule MoneyTrackWeb.BudgetLive do
     socket =
       if params == socket.assigns.expense_form.params,
         do: socket,
-        else: cancel_expense_rates(socket)
+        else: BookingForm.cancel_rates(socket)
 
     {:noreply, assign(socket, :expense_form, to_form(params, as: :expense))}
   end
@@ -350,24 +326,18 @@ defmodule MoneyTrackWeb.BudgetLive do
 
     socket
     |> assign(
-      ledger: Ledger.snapshot(user),
-      sharing_connections: MoneyTrack.Sharing.snapshot(user).connections
+      ledger: Ledger.budget_snapshot(user, socket.assigns.month.year),
+      sharing_connections: MoneyTrack.Sharing.connections(user)
     )
     |> assign_monthly_summary()
   end
 
   defp save_expense(socket, params, load_rates) do
-    old = Enum.find(socket.assigns.ledger.expenses, &(&1.id == params["id"]))
+    old = Ledger.personal_expense(socket.assigns.current_user, params["id"])
 
-    with {:ok, date} <- Date.from_iso8601(params["day"] || ""),
-         {revision, ""} <- Integer.parse(params["revision"] || ""),
-         {:ok, cents, conversion} <-
-           MoneyTrack.Currency.from_input(
-             params["amount"],
-             params["currency"],
-             old && old.conversion,
-             load_rates
-           ) do
+    with {revision, ""} <- Integer.parse(params["revision"] || ""),
+         {:ok, date, cents, conversion} <-
+           BookingForm.parse(params, old && old.conversion, load_rates) do
       payload = %{
         "id" => params["id"],
         "categoryID" => params["categoryID"],
@@ -390,10 +360,7 @@ defmodule MoneyTrackWeb.BudgetLive do
        )}
     else
       :fetch_rates ->
-        {:noreply,
-         socket
-         |> assign(waiting_for_rates: true)
-         |> start_async(:expense_rates, fn -> {params, MoneyTrack.Currency.rates()} end)}
+        {:noreply, BookingForm.await_rates(socket, params)}
 
       {:error, "Exchange rates are unavailable for this currency."} ->
         {:noreply, rate_error(socket)}
@@ -411,33 +378,8 @@ defmodule MoneyTrackWeb.BudgetLive do
   defp rate_error(socket),
     do: put_flash(socket, :error, gettext("Exchange rates are unavailable for this currency."))
 
-  defp cancel_expense_rates(%{assigns: %{waiting_for_rates: true}} = socket),
-    do: socket |> cancel_async(:expense_rates) |> assign(waiting_for_rates: false)
-
-  defp cancel_expense_rates(socket), do: socket
-
-  defp new_expense(socket) do
-    assign(
-      cancel_expense_rates(socket),
-      :expense_form,
-      to_form(
-        %{
-          "id" => Ecto.UUID.generate(),
-          "operationID" => Ecto.UUID.generate(),
-          "revision" => "0",
-          "currency" => "EUR",
-          "shareWith" => "",
-          "kind" => "expense",
-          "amount" => "",
-          "description" => "",
-          "categoryID" => "",
-          "day" => Date.to_iso8601(Date.utc_today()),
-          "createdAt" => DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()
-        },
-        as: :expense
-      )
-    )
-  end
+  defp new_expense(socket),
+    do: assign(BookingForm.cancel_rates(socket), :expense_form, BookingForm.new_personal())
 
   defp new_budget(socket),
     do:
@@ -575,16 +517,6 @@ defmodule MoneyTrackWeb.BudgetLive do
   defp color(cents) when cents > 0, do: "text-green-700 dark:text-green-300"
   defp color(cents) when cents < 0, do: "text-red-700 dark:text-red-300"
   defp color(_), do: "text-base-content"
-
-  defp expense_category_options(ledger, day, fallback_year) do
-    year =
-      case Date.from_iso8601(day || "") do
-        {:ok, date} -> date.year
-        _ -> fallback_year
-      end
-
-    Enum.map(ledger.categories, &{category_label(&1, ledger.plans, ledger.budgets, year), &1.id})
-  end
 
   @impl true
   def render(assigns) do
@@ -746,130 +678,17 @@ defmodule MoneyTrackWeb.BudgetLive do
             "Changing a yearly amount recalculates that entire year. Carryover resets on January 1."
           )}
         </p>
-        <.form
-          for={@budget_form}
-          id="budget-form"
-          phx-change="budget_change"
-          phx-submit="save_budget"
-          class="space-y-3"
-        >
-          <.input field={@budget_form[:id]} type="hidden" />
-          <.input field={@budget_form[:newCategoryID]} type="hidden" />
-          <.input field={@budget_form[:operationID]} type="hidden" />
-          <.input field={@budget_form[:revision]} type="hidden" />
-          <.input
-            field={@budget_form[:categoryID]}
-            type="select"
-            label={gettext("Category")}
-            prompt={gettext("New category")}
-            options={Enum.map(@ledger.categories, &{&1.name, &1.id})}
-          />
-          <.input field={@budget_form[:name]} label={gettext("New category name")} />
-          <.input
-            field={@budget_form[:year]}
-            type="number"
-            label={gettext("Year")}
-            min="1900"
-            max="9999"
-            required
-          />
-          <.currency_input
-            field={@budget_form[:amount]}
-            label={gettext("Yearly amount (€)")}
-            required
-          />
-          <button
-            type="submit"
-            class="btn btn-primary"
-            phx-disable-with={gettext("Saving…")}
-            data-confirm={
-              gettext("Save this budget and recalculate all twelve months of the selected year?")
-            }
-          >{gettext("Save Yearly Budget")}</button>
-          <button type="button" class="btn btn-ghost" phx-click="new_budget">{gettext("New Category")}</button>
-        </.form>
+        <.category_budget_form budget_form={@budget_form} ledger={@ledger} />
       </section>
       <section class="space-y-4 pt-8" id="expenses">
         <h2 class="text-xl font-semibold">{gettext("Bookings")}</h2>
-        <.form
-          for={@expense_form}
-          id="expense-form"
-          phx-change="expense_change"
-          phx-submit="save_expense"
-          class="space-y-3"
-        >
-          <.input
-            :for={field <- [:id, :operationID, :revision, :createdAt]}
-            field={@expense_form[field]}
-            type="hidden"
-          />
-          <.input
-            field={@expense_form[:kind]}
-            type="select"
-            label={gettext("Type")}
-            options={[{gettext("Expense"), "expense"}, {gettext("Income"), "income"}]}
-          />
-          <.currency_input
-            field={@expense_form[:amount]}
-            label={gettext("Amount (%{currency})", currency: @expense_form[:currency].value || "EUR")}
-            required
-          />
-          <.input
-            field={@expense_form[:currency]}
-            type="select"
-            label={gettext("Currency")}
-            options={["EUR" | MoneyTrack.Currency.currencies()]}
-          />
-          <p class="text-sm text-base-content/70">
-            {gettext(
-              "Foreign amounts are converted to euros using the latest available ECB reference rate when saved. Original amount and rate remain in details."
-            )}
-          </p>
-          <.input
-            :if={
-              @expense_form[:revision].value == "0" && @expense_form[:kind].value != "income" &&
-                @sharing_connections != []
-            }
-            field={@expense_form[:shareWith]}
-            type="select"
-            label={gettext("Share with")}
-            prompt={gettext("Personal")}
-            options={Enum.map(@sharing_connections, &{&1["otherName"], &1["otherID"]})}
-          />
-          <.input field={@expense_form[:description]} label={gettext("Description")} maxlength="500" />
-          <.input
-            field={@expense_form[:categoryID]}
-            type="select"
-            label={gettext("Category")}
-            prompt={gettext("Choose a category")}
-            options={expense_category_options(@ledger, @expense_form[:day].value, @month.year)}
-            required
-          />
-          <.input
-            field={@expense_form[:day]}
-            type="date"
-            phx-hook="LocalExpenseDay"
-            data-entry-id={@expense_form[:id].value}
-            data-new={@expense_form[:revision].value == "0"}
-            label={gettext("Date")}
-            required
-          />
-          <button
-            type="submit"
-            class="btn btn-primary"
-            phx-disable-with={gettext("Saving…")}
-            disabled={@waiting_for_rates}
-          >
-            {cond do
-              @waiting_for_rates -> gettext("Saving…")
-              @expense_form[:kind].value == "income" -> gettext("Save Income")
-              true -> gettext("Save Expense")
-            end}
-          </button>
-          <button type="button" class="btn btn-ghost" phx-click="cancel_expense">{gettext(
-            "New Booking"
-          )}</button>
-        </.form>
+        <.booking_form
+          expense_form={@expense_form}
+          ledger={@ledger}
+          month={@month}
+          sharing_connections={@sharing_connections}
+          waiting_for_rates={@waiting_for_rates}
+        />
         <ul class="divide-y divide-base-300">
           <li
             :for={

@@ -17,7 +17,7 @@ final class LedgerStore: LedgerReadModel {
     private(set) var repayments: [RepaymentValue] = []
     private(set) var saveCount = 0
     private(set) var revisions: [String: Int64] = [:]
-    private var receivedRevisions: [String: Int64] = [:]
+    private let records: LedgerRecords
     private let fixedToday: Date?
     var today: Date { fixedToday ?? .now }
 
@@ -25,7 +25,9 @@ final class LedgerStore: LedgerReadModel {
         let context = ModelContext(container)
         context.autosaveEnabled = false
         self.context = context
-        syncStorage = LedgerSyncStorage(context: context)
+        let syncStorage = LedgerSyncStorage(context: context)
+        self.syncStorage = syncStorage
+        records = LedgerRecords(context: context, syncStorage: syncStorage)
         fixedToday = today
         try reloadAll()
         revisions = try syncStorage.formRevisions()
@@ -63,7 +65,7 @@ final class LedgerStore: LedgerReadModel {
             } else { context.insert(CategoryRecord(category)) }
             changes.append(try enqueue(entity: "category", id: id, action: "upsert", payload: category, offset: changes.count))
             if let updatedPlan, updatedPlan != existingPlan {
-                try putAnnualPlan(updatedPlan)
+                try records.putAnnualPlan(updatedPlan)
                 let prior = pendingChanges.contains { $0.entity == "budget_plan" && $0.entityID == updatedPlan.id }
                 let change = try enqueue(entity: "budget_plan", id: updatedPlan.id, action: "upsert", payload: updatedPlan, offset: changes.count)
                 if let allocationBase, !prior { try syncStorage.operationState(change.id)?.baseRevision = allocationBase }
@@ -118,13 +120,13 @@ final class LedgerStore: LedgerReadModel {
                 _ = try enqueue(entity: "category", id: fallback.id, action: "upsert", payload: fallback)
                 offset = 1
             }
-            if let record = try expenseRecord(value.id) {
+            if let record = try records.expenseRecord(value.id) {
                 guard record.deletedAt == nil else { throw LedgerError.missingExpense }
                 record.amount = amount; record.personalShare = amount; record.categoryID = categoryID
                 record.descriptionText = value.description; record.calendarDay = day.iso
             } else { context.insert(ExpenseRecord(value)) }
-            try putConversion(value.id, value.conversion)
-            try putIncome(value.id, value.isIncome)
+            try records.putConversion(value.id, value.conversion)
+            try records.putIncome(value.id, value.isIncome)
             pending = try enqueue(entity: "expense", id: value.id, action: "upsert", payload: value, offset: offset)
             if let expectedRevision, !priorPending { try syncStorage.operationState(pending.id)?.baseRevision = expectedRevision }
             if let sharing { try queueEntryShare(value, sharing: sharing, sourceOperationID: pending.id, offset: offset + 1) }
@@ -142,7 +144,7 @@ final class LedgerStore: LedgerReadModel {
         struct Deletion: Codable { let id: UUID; let deletedAt: Date }
         var pending: PendingChangeValue!
         try commit {
-            guard let record = try expenseRecord(id), record.deletedAt == nil
+            guard let record = try records.expenseRecord(id), record.deletedAt == nil
             else { throw LedgerError.missingExpense }
             let now = Date.now
             record.deletedAt = now
@@ -205,7 +207,7 @@ extension LedgerStore {
 
             let categoryID: UUID?
             if pending.action == "delete" {
-                categoryID = try expenseRecord(pending.entityID)?.categoryID
+                categoryID = try records.expenseRecord(pending.entityID)?.categoryID
             } else if pending.action == "upsert",
                       case .object(let fields) = try? decoder.decode(JSONValue.self, from: pending.payload),
                       case .string(let identifier) = fields["categoryID"] {
@@ -228,16 +230,16 @@ extension LedgerStore {
         var updatedExpense: ExpenseValue?
         try syncCommit {
             if pending.entity == "expense" {
-                try putShared("source_ack", pending.entityID, payload: .object(["operationID": .string(id.uuidString), "revision": .integer(record.revision)]), deleted: false)
+                try records.putShared("source_ack", pending.entityID, payload: .object(["operationID": .string(id.uuidString), "revision": .integer(record.revision)]), deleted: false)
             }
             try syncStorage.removeOperation(id)
-            let latest = try remember(record)
+            let latest = try records.remember(record)
             if try !syncStorage.advanceDependentBase(after: pending, revision: record.revision) {
-                try applyRemote(latest)
+                try records.applyRemote(latest)
                 applied = true
                 if refreshOneExpense, !latest.deleted {
-                    guard let saved = try expenseRecord(latest.entityID) else { throw ConnectionError.invalidData }
-                    updatedExpense = try expenseValue(saved)
+                    guard let saved = try records.expenseRecord(latest.entityID) else { throw ConnectionError.invalidData }
+                    updatedExpense = try records.expenseValue(saved)
                 }
             }
         }
@@ -274,7 +276,7 @@ extension LedgerStore {
             let pendingRecords = try syncStorage.pendingRecords()
             let pendingKeys = Set(pendingRecords.map { RemoteRecord.key($0.entityKind, $0.entityID) })
             for record in page.changes {
-                let latest = try remember(record)
+                let latest = try records.remember(record)
                 if record.entity == "budget_plan" {
                     let value = try latest.payload.decoded(AnnualBudgetPlan.self)
                     if let old = annualPlans.first(where: { $0.year == value.year && $0.id != value.id }),
@@ -299,14 +301,14 @@ extension LedgerStore {
                     }
                 }
                 if !pendingKeys.contains(record.key) {
-                    try applyRemote(latest)
+                    try records.applyRemote(latest)
                     if expenseOnly && !sharedIDs.contains(latest.entityID) {
                         changedIDs.insert(latest.entityID)
                         if latest.deleted {
                             replacements.removeValue(forKey: latest.entityID)
                         } else {
-                            guard let saved = try expenseRecord(latest.entityID) else { throw ConnectionError.invalidData }
-                            replacements[latest.entityID] = try expenseValue(saved)
+                            guard let saved = try records.expenseRecord(latest.entityID) else { throw ConnectionError.invalidData }
+                            replacements[latest.entityID] = try records.expenseValue(saved)
                         }
                     }
                 }
@@ -329,138 +331,28 @@ extension LedgerStore {
         }
     }
 
+    func resolve(_ issue: SyncIssue, keepLocal: Bool) throws {
+        try syncCommit { try conflictResolver.resolve(issue, keepLocal: keepLocal) }
+        try reloadAll()
+        saveCount += 1
+    }
+
+    func localPayload(entity: String, id: UUID) throws -> (String, JSONValue) {
+        try conflictResolver.localPayload(entity: entity, id: id)
+    }
+
+    private var conflictResolver: LedgerConflictResolver {
+        LedgerConflictResolver(context: context, syncStorage: syncStorage, records: records, snapshot: LedgerSnapshot(self))
+    }
+
     func recordIssue(_ id: UUID, message: String, current: RemoteRecord?) throws {
         guard let pending = pendingChanges.first(where: { $0.id == id }) else { throw ConnectionError.invalidData }
         let issue = SyncIssue(id: id, entity: pending.entity, entityID: pending.entityID, message: message, current: current)
         try syncCommit {
-            if let current { try remember(current) }
+            if let current { try records.remember(current) }
             try syncStorage.recordIssue(issue)
         }
         try reloadAll()
-    }
-
-    func resolve(_ issue: SyncIssue, keepLocal: Bool) throws {
-        guard issues.contains(issue) else {
-            throw ConnectionError.rejected(String(localized: "This conflict changed. Review the current versions before choosing again."))
-        }
-        if issue.entity == "budget_plan" { try resolvePlan(issue, keepLocal: keepLocal); return }
-        if !keepLocal, issue.current == nil, ["category", "expense"].contains(issue.entity) {
-            try discardRejectedPersonalChange(issue)
-            return
-        }
-        if issue.entity == "year_budget", issue.current == nil, !keepLocal {
-            try syncCommit {
-                for pending in pendingChanges.filter({ $0.entity == issue.entity && $0.entityID == issue.entityID }) { try syncStorage.removeOperation(pending.id) }
-                if let cached = try syncStorage.remoteState(issue.entity, issue.entityID) { try applyRemote(JSONDecoder().decode(RemoteRecord.self, from: cached.data)) }
-                else if let row = try context.fetch(FetchDescriptor<YearBudgetRecord>()).first(where: { $0.id == issue.entityID }) { context.delete(row) }
-            }
-            try reloadAll(); saveCount += 1; return
-        }
-        if ["shared_expense", "shared_assignment", "repayment"].contains(issue.entity) {
-            try resolveShared(issue, keepLocal: keepLocal); return
-        }
-        guard let first = pendingChanges.first(where: { $0.id == issue.id }) else { throw ConnectionError.invalidData }
-        let selected = pendingChanges.filter { $0.entity == issue.entity && $0.entityID == issue.entityID }
-        let originalBase = try syncStorage.operationState(first.id)?.baseRevision ?? 0
-        try syncCommit {
-            let latest = try localPayload(entity: issue.entity, id: issue.entityID)
-            for pending in selected { try syncStorage.removeOperation(pending.id) }
-            if !keepLocal {
-                guard let current = issue.current else { throw ConnectionError.invalidData }
-                let cached = try syncStorage.remoteState(current.entity, current.entityID)
-                    .flatMap { try JSONDecoder().decode(RemoteRecord.self, from: $0.data) }
-                if current.entityID != issue.entityID && issue.entity == "year_budget" {
-                    if let old = try context.fetch(FetchDescriptor<YearBudgetRecord>()).first(where: { $0.id == issue.entityID }) { context.delete(old) }
-                }
-                try applyRemote(cached ?? current)
-            } else if let current = issue.current, current.entityID != issue.entityID && issue.entity == "year_budget" {
-                let old = try latest.1.decoded(YearBudgetValue.self)
-                let value = YearBudgetValue(id: current.entityID, categoryID: old.categoryID, year: old.year, amount: old.amount)
-                if let oldRecord = try context.fetch(FetchDescriptor<YearBudgetRecord>()).first(where: { $0.id == old.id }) { context.delete(oldRecord) }
-                if let saved = try context.fetch(FetchDescriptor<YearBudgetRecord>()).first(where: { $0.id == value.id }) { saved.amount = value.amount }
-                else { context.insert(YearBudgetRecord(value)) }
-                let pending = try enqueue(entity: "year_budget", id: value.id, action: "upsert", payload: value)
-                try syncStorage.replaceSequence(pending.id, with: first.sequence, base: current.revision)
-            } else if issue.current?.deleted == true && issue.entity == "expense" && latest.0 == "upsert" {
-                let old = try latest.1.decoded(ExpenseValue.self)
-                let value = ExpenseValue(id: UUID(), categoryID: old.categoryID, amount: old.amount,
-                    personalShare: old.personalShare, description: old.description, day: old.day, createdAt: old.createdAt, conversion: old.conversion, kind: old.kind)
-                if let current = issue.current { try applyRemote(current) }
-                context.insert(ExpenseRecord(value))
-                try putConversion(value.id, value.conversion)
-                try putIncome(value.id, value.isIncome)
-                let pending = try enqueue(entity: "expense", id: value.id, action: "upsert", payload: value)
-                try syncStorage.replaceSequence(pending.id, with: first.sequence, base: 0)
-            } else if issue.current?.deleted == true && latest.0 == "delete" {
-                if let current = issue.current { try applyRemote(current) }
-            } else {
-                let pending = try enqueue(entity: issue.entity, id: issue.entityID, action: latest.0, payload: latest.1)
-                let base = issue.current?.revision ?? originalBase
-                try syncStorage.replaceSequence(pending.id, with: first.sequence, base: base)
-            }
-        }
-        try reloadAll()
-        saveCount += 1
-    }
-
-    private func discardRejectedPersonalChange(_ issue: SyncIssue) throws {
-        guard let first = pendingChanges.first(where: { $0.id == issue.id }) else {
-            throw ConnectionError.invalidData
-        }
-        let id = issue.entityID
-        if issue.entity == "expense", sharedExpenses.contains(where: { $0.id == id }) || pendingChanges.contains(where: {
-            $0.entityID == id && ["shared_expense", "shared_assignment"].contains($0.entity)
-        }) {
-            throw ConnectionError.rejected(String(localized: "This expense is linked to sharing changes. Its draft was kept."))
-        }
-
-        try syncCommit {
-            if let cached = try syncStorage.remoteState(issue.entity, id) {
-                try applyRemote(JSONDecoder().decode(RemoteRecord.self, from: cached.data))
-            } else {
-                guard (try syncStorage.operationState(first.id)?.baseRevision ?? 0) == 0 else {
-                    throw ConnectionError.invalidData
-                }
-                if issue.entity == "category" {
-                    guard try !categoryHasReferences(id) else {
-                        throw ConnectionError.rejected(String(localized: "This category is used by other entries or pending changes. Rename it and try again."))
-                    }
-                    let descriptor = FetchDescriptor<CategoryRecord>(predicate: #Predicate { $0.id == id })
-                    if let row = try context.fetch(descriptor).first { context.delete(row) }
-                } else {
-                    if let row = try expenseRecord(id) { context.delete(row) }
-                    try putConversion(id, nil)
-                    try putIncome(id, false)
-                }
-            }
-            for pending in pendingChanges where pending.entity == issue.entity && pending.entityID == id {
-                try syncStorage.removeOperation(pending.id)
-            }
-        }
-        try reloadAll()
-        saveCount += 1
-    }
-
-    private func categoryHasReferences(_ id: UUID) throws -> Bool {
-        if expenses.contains(where: { $0.categoryID == id }) || sharedExpenses.contains(where: { $0.categoryID == id }) ||
-            budgets.contains(where: { $0.categoryID == id }) ||
-            annualPlans.contains(where: { $0.freeCategoryID == id || $0.allocations.contains { $0.categoryID == id } }) {
-            return true
-        }
-        func matches(_ field: JSONValue?) -> Bool {
-            guard case .string(let value) = field else { return false }
-            return UUID(uuidString: value) == id
-        }
-        let decoder = JSONDecoder()
-        return try pendingChanges.contains { pending in
-            guard case .object(let fields) = try decoder.decode(JSONValue.self, from: pending.payload) else { return false }
-            if matches(fields["categoryID"]) || matches(fields["freeCategoryID"]) { return true }
-            guard case .array(let items) = fields["allocations"] else { return false }
-            return items.contains { item in
-                guard case .object(let allocation) = item else { return false }
-                return matches(allocation["categoryID"])
-            }
-        }
     }
 
     // A deliberate, one-time copy into an empty account. The original store stays intact.
@@ -491,7 +383,7 @@ extension LedgerStore {
                         guard let category = categoryIDs[item.categoryID] else { throw ConnectionError.invalidData }
                         return CategoryAllocation(categoryID: category, amount: item.amount)
                     })
-                try putAnnualPlan(value)
+                try records.putAnnualPlan(value)
                 _ = try enqueue(entity: "budget_plan", id: value.id, action: "upsert", payload: value, offset: offset)
                 offset += 1
             }
@@ -501,8 +393,8 @@ extension LedgerStore {
                 let value = ExpenseValue(id: UUID(), categoryID: category, amount: original.amount, personalShare: original.personalShare,
                     description: original.description, day: original.day, createdAt: original.createdAt, conversion: original.conversion, kind: original.kind)
                 context.insert(ExpenseRecord(value))
-                try putConversion(value.id, value.conversion)
-                try putIncome(value.id, value.isIncome)
+                try records.putConversion(value.id, value.conversion)
+                try records.putIncome(value.id, value.isIncome)
                 _ = try enqueue(entity: "expense", id: value.id, action: "upsert", payload: value, offset: offset)
                 offset += 1
             }
@@ -512,116 +404,13 @@ extension LedgerStore {
         try reloadAll()
     }
 
-    func localPayload(entity: String, id: UUID) throws -> (String, JSONValue) {
-        switch entity {
-        case "category":
-            guard let value = categories.first(where: { $0.id == id }) else { throw ConnectionError.invalidData }
-            return ("upsert", try .value(value))
-        case "year_budget":
-            guard let value = budgets.first(where: { $0.id == id }) else { throw ConnectionError.invalidData }
-            return ("upsert", try .value(value))
-        case "budget_plan":
-            guard let value = annualPlans.first(where: { $0.id == id }) else { throw ConnectionError.invalidData }
-            return ("upsert", try .value(value))
-        case "expense":
-            guard let value = try expenseRecord(id) else { throw ConnectionError.invalidData }
-            if let deleted = value.deletedAt {
-                return ("delete", .object(["id": .string(id.uuidString), "deletedAt": .string(deleted.ISO8601Format())]))
-            }
-            return ("upsert", try .value(expenseValue(value)))
-        default:
-            if let pending = pendingChanges.last(where: { $0.entity == entity && $0.entityID == id }) {
-                return (pending.action, try JSONDecoder().decode(JSONValue.self, from: pending.payload))
-            }
-            throw ConnectionError.invalidData
-        }
-    }
-
-    private func applyRemote(_ record: RemoteRecord) throws {
-        switch record.entity {
-        case "category":
-            let value = try record.payload.decoded(CategoryValue.self)
-            guard value.id == record.entityID, !record.deleted, !value.name.isEmpty else { throw ConnectionError.invalidData }
-            if let saved = try context.fetch(FetchDescriptor<CategoryRecord>()).first(where: { $0.id == value.id }) { saved.name = value.name }
-            else { context.insert(CategoryRecord(value)) }
-        case "year_budget":
-            let value = try record.payload.decoded(YearBudgetValue.self)
-            guard value.id == record.entityID, !record.deleted, (0...Money.maximum).contains(value.amount),
-                  (1900...9999).contains(value.year) else { throw ConnectionError.invalidData }
-            if let saved = try context.fetch(FetchDescriptor<YearBudgetRecord>()).first(where: { $0.id == value.id }) { saved.amount = value.amount }
-            else { context.insert(YearBudgetRecord(value)) }
-        case "budget_plan":
-            let value = try record.payload.decoded(AnnualBudgetPlan.self)
-            try value.validate()
-            guard value.id == record.entityID, !record.deleted else { throw ConnectionError.invalidData }
-            try putAnnualPlan(value)
-        case "expense":
-            let value = try record.payload.decoded(ExpenseValue.self)
-            guard value.id == record.entityID, (1...Money.maximum).contains(value.amount), value.personalShare == value.amount else { throw ConnectionError.invalidData }
-            guard (1900...9999).contains(value.day.year) else { throw ConnectionError.invalidData }
-            if let conversion = value.conversion {
-                guard try conversion.euroCents() == value.amount else { throw ConnectionError.invalidData }
-            }
-            _ = try ExpenseDay(iso: value.day.iso)
-            let saved = try expenseRecord(value.id) ?? ExpenseRecord(value)
-            if saved.modelContext == nil { context.insert(saved) }
-            saved.categoryID = value.categoryID; saved.amount = value.amount; saved.personalShare = value.personalShare
-            saved.descriptionText = value.description; saved.calendarDay = value.day.iso; saved.createdAt = value.createdAt
-            saved.deletedAt = record.deleted ? .now : nil
-            try putConversion(value.id, value.conversion)
-            try putIncome(value.id, value.isIncome)
-        case "shared_expense", "shared_assignment", "sharing_invitation", "repayment":
-            try applySharingRecord(record)
-        default: throw ConnectionError.invalidData
-        }
-    }
-    private func expenseRecord(_ id: UUID) throws -> ExpenseRecord? {
-        try context.fetch(FetchDescriptor<ExpenseRecord>(predicate: #Predicate { $0.id == id })).first
-    }
-    private func conversionRecord(_ id: UUID) throws -> LedgerSchemaV5.ConversionRecord? {
-        try context.fetch(FetchDescriptor<LedgerSchemaV5.ConversionRecord>(predicate: #Predicate { $0.id == id })).first
-    }
-    private func incomeRecord(_ id: UUID) throws -> LedgerSchemaV6.IncomeRecord? {
-        try context.fetch(FetchDescriptor<LedgerSchemaV6.IncomeRecord>(predicate: #Predicate { $0.id == id })).first
-    }
-    private func putConversion(_ id: UUID, _ conversion: CurrencyConversion?) throws {
-        let saved = try conversionRecord(id)
-        if let conversion {
-            let data = try JSONEncoder().encode(conversion)
-            if let saved { saved.data = data } else { context.insert(LedgerSchemaV5.ConversionRecord(id: id, data: data)) }
-        } else if let saved { context.delete(saved) }
-    }
-    private func putIncome(_ id: UUID, _ isIncome: Bool) throws {
-        let saved = try incomeRecord(id)
-        if isIncome {
-            if saved == nil { context.insert(LedgerSchemaV6.IncomeRecord(id: id)) }
-        } else if let saved { context.delete(saved) }
-    }
-    private func expenseValue(_ record: ExpenseRecord) throws -> ExpenseValue {
-        var value = try record.value()
-        if try incomeRecord(record.id) != nil { value.kind = .income }
-        if let saved = try conversionRecord(record.id) {
-            value.conversion = try JSONDecoder().decode(CurrencyConversion.self, from: saved.data)
-            guard try value.conversion!.euroCents() == value.amount else { throw ConnectionError.invalidData }
-        }
-        return value
-    }
-    @discardableResult
-    private func remember(_ record: RemoteRecord) throws -> RemoteRecord {
-        let latest = try syncStorage.remember(record)
-        if latest.entity == "expense" || latest.entity == "budget_plan" {
-            receivedRevisions[latest.key] = latest.revision
-        }
-        return latest
-    }
-
     private func syncCommit(_ changes: () throws -> Void) throws {
-        defer { receivedRevisions.removeAll(keepingCapacity: true) }
+        defer { records.clearReceivedRevisions() }
         do {
             try changes()
             // One explicit save commits domain data and sync metadata together.
             try context.save()
-            revisions.merge(receivedRevisions) { _, new in new }
+            revisions.merge(records.receivedRevisions) { _, new in new }
         } catch {
             context.rollback()
             throw error
@@ -672,7 +461,7 @@ extension LedgerStore {
             day: source.day, createdAt: source.createdAt, paidByCreator: sharing.paidByUser, creatorSplit: sharing.split,
             categoryID: source.categoryID, assignmentRevision: 1, revision: 0, connection: connection,
             bootstrapRecords: [], history: [], deleted: false, conversion: source.conversion)
-        try putShared("shared_expense", source.id, payload: .value(value), deleted: false)
+        try records.putShared("shared_expense", source.id, payload: .value(value), deleted: false)
         let fields: JSONValue = .object(["id": .string(source.id.uuidString), "command": .string("share"),
             "recipientID": .string(connection.otherID.uuidString), "sourceOperationID": .string(sourceOperationID.uuidString),
             "paidByCreator": .bool(sharing.paidByUser), "creatorSplit": .string(sharing.split.rawValue)])
@@ -701,7 +490,7 @@ extension LedgerStore {
         if let connection { fields["recipientID"] = .string(connection.otherID.uuidString) }
         else { fields["recipientEmail"] = .string(email) }
         try commit {
-            try putShared("shared_expense", id, payload: .value(value), deleted: false)
+            try records.putShared("shared_expense", id, payload: .value(value), deleted: false)
             _ = try enqueue(entity: "shared_expense", id: id, action: "upsert", payload: JSONValue.object(fields))
         }
         try reloadAll()
@@ -734,14 +523,14 @@ extension LedgerStore {
         let priorCommon = pendingChanges.contains { $0.entity == "shared_expense" && $0.entityID == value.id }
         let priorAssignment = pendingChanges.contains { $0.entity == "shared_assignment" && $0.entityID == value.id }
         try commit {
-            try putShared("shared_expense", value.id, payload: .value(value), deleted: false)
+            try records.putShared("shared_expense", value.id, payload: .value(value), deleted: false)
             if commonChanged {
-                let pending = try enqueue(entity: "shared_expense", id: value.id, action: "upsert", payload: commonCommand(value))
+                let pending = try enqueue(entity: "shared_expense", id: value.id, action: "upsert", payload: records.commonCommand(value))
                 if !priorCommon { try syncStorage.operationState(pending.id)?.baseRevision = original.revision }
             }
             if categoryID != original.categoryID {
                 let payload = SharedAssignment(id: value.id, categoryID: categoryID)
-                try putShared("shared_assignment", value.id, payload: .value(payload), deleted: false)
+                try records.putShared("shared_assignment", value.id, payload: .value(payload), deleted: false)
                 let pending = try enqueue(entity: "shared_assignment", id: value.id, action: "upsert", payload: payload, offset: 1)
                 if !priorAssignment { try syncStorage.operationState(pending.id)?.baseRevision = original.assignmentRevision }
             }
@@ -752,13 +541,16 @@ extension LedgerStore {
         guard var value = sharedExpenses.first(where: { $0.id == id && !$0.deleted }) else { throw LedgerError.missingExpense }
         value.deleted = true
         try commit {
-            try putShared("shared_expense", id, payload: .value(value), deleted: true)
+            try records.putShared("shared_expense", id, payload: .value(value), deleted: true)
             _ = try enqueue(entity: "shared_expense", id: id, action: "delete", payload: JSONValue.object(["id": .string(id.uuidString)]))
         }
         try reloadAll()
     }
-    func recordRepayment(connection: SharingConnection, viewerID: UUID, username: String, amount: Int64, day: ExpenseDay) throws {
+    func recordRepayment(connection: SharingConnection, viewerID: UUID, username: String, amount: Int64, day: ExpenseDay, confirmedBalance: Int64? = nil) throws {
         let balance = try sharedBalance(connection.id)
+        if let confirmedBalance, balance != confirmedBalance {
+            throw ConnectionError.rejected(String(localized: "The balance changed. Close this form and review it before recording."))
+        }
         guard balance != 0, (1...Money.maximum).contains(amount), amount <= abs(balance) else { throw LedgerError.invalidAmount }
         let value = RepaymentValue(id: UUID(), viewerID: viewerID, connectionID: connection.id,
             payerID: balance < 0 ? viewerID : connection.otherID, recipientID: balance < 0 ? connection.otherID : viewerID,
@@ -766,56 +558,12 @@ extension LedgerStore {
         guard case .object(var fields) = try JSONValue.value(value) else { throw ConnectionError.invalidData }
         fields["balanceAtConfirmation"] = .integer(balance)
         try commit {
-            try putShared("repayment", value.id, payload: .value(value), deleted: false)
+            try records.putShared("repayment", value.id, payload: .value(value), deleted: false)
             _ = try enqueue(entity: "repayment", id: value.id, action: "upsert", payload: JSONValue.object(fields))
         }
         try reloadAll()
     }
 
-    private func commonCommand(_ value: SharedExpenseValue) throws -> JSONValue {
-        .object(["id": .string(value.id.uuidString), "amount": .integer(value.amount), "description": .string(value.description),
-            "day": try .value(value.day), "paidByCreator": .bool(value.paidByCreator), "creatorSplit": .string(value.creatorSplit.rawValue), "conversion": try .value(value.conversion)])
-    }
-    private func putShared(_ kind: String, _ id: UUID, payload: JSONValue, deleted: Bool) throws {
-        let data = try JSONEncoder().encode(payload), key = RemoteRecord.key(kind, id)
-        if let saved = try context.fetch(FetchDescriptor<LedgerSchemaV3.SharedRecord>(predicate: #Predicate { $0.key == key })).first {
-            saved.data = data; saved.deleted = deleted
-        } else { context.insert(LedgerSchemaV3.SharedRecord(entity: kind, id: id, data: data, deleted: deleted)) }
-    }
-    private func applySharingRecord(_ record: RemoteRecord) throws {
-        if record.entity == "shared_expense" {
-            var value = try record.payload.decoded(SharedExpenseValue.self)
-            guard value.id == record.entityID, value.viewerID == value.creatorID || value.viewerID == value.recipientID else { throw ConnectionError.invalidData }
-            _ = try value.amounts
-            if let conversion = value.conversion { guard try conversion.euroCents() == value.amount else { throw ConnectionError.invalidData } }
-            _ = try ExpenseDay(iso: value.day.iso)
-            for bootstrap in value.bootstrapRecords {
-                let pending = try syncStorage.hasPendingChange(bootstrap.entity, bootstrap.entityID)
-                let latest = try remember(bootstrap)
-                if !pending { try applyRemote(latest) }
-            }
-            let assignmentPending = try syncStorage.hasPendingChange("shared_assignment", value.id)
-            let assignmentKey = RemoteRecord.key("shared_assignment", value.id)
-            let cached = try context.fetch(FetchDescriptor<LedgerSchemaV3.SharedRecord>(predicate: #Predicate { $0.key == assignmentKey })).first
-            let knownRevision = try syncStorage.remoteState("shared_assignment", value.id)?.revision ?? 0
-            let serverAssignment = SharedAssignment(id: value.id, categoryID: value.categoryID)
-            try remember(RemoteRecord(entity: "shared_assignment", entityID: value.id, revision: value.assignmentRevision,
-                deleted: false, payload: try .value(serverAssignment)))
-            if let cached, assignmentPending || knownRevision > value.assignmentRevision {
-                value.categoryID = try JSONDecoder().decode(JSONValue.self, from: cached.data).decoded(SharedAssignment.self).categoryID
-            } else {
-                let a = SharedAssignment(id: value.id, categoryID: value.categoryID)
-                let envelope = RemoteRecord(entity: "shared_assignment", entityID: value.id, revision: value.assignmentRevision, deleted: false, payload: try .value(a))
-                try remember(envelope)
-                try putShared("shared_assignment", value.id, payload: envelope.payload, deleted: false)
-            }
-            value.deleted = record.deleted
-            value.revision = record.revision
-            try putShared(record.entity, record.entityID, payload: .value(value), deleted: record.deleted)
-        } else {
-            try putShared(record.entity, record.entityID, payload: record.payload, deleted: record.deleted)
-        }
-    }
     private func reloadSharing() throws {
         let rows = try context.fetch(FetchDescriptor<LedgerSchemaV3.SharedRecord>(predicate: #Predicate { $0.entityKind != "source_ack" }))
         func values<T: Decodable>(_ kind: String, _ type: T.Type) throws -> [T] {
@@ -831,32 +579,7 @@ extension LedgerStore {
         invitations = try values("sharing_invitation", SharingInvitation.self).filter { !accepted.contains($0.id) }
         repayments = try values("repayment", RepaymentValue.self).sorted { $0.day > $1.day }
     }
-    private func resolveShared(_ issue: SyncIssue, keepLocal: Bool) throws {
-        let selected = pendingChanges.filter { $0.entity == issue.entity && $0.entityID == issue.entityID }
-        guard let first = selected.first else { throw ConnectionError.invalidData }
-        if keepLocal, case .object(let fields) = try JSONDecoder().decode(JSONValue.self, from: first.payload),
-           fields["command"] == .string("share") {
-            throw ConnectionError.rejected(String(localized: "This expense already has a sharing record. Use the server version and review its participants."))
-        }
-        try syncCommit {
-            var latest = try localPayload(entity: issue.entity, id: issue.entityID)
-            if issue.entity == "shared_expense", let value = sharedExpenses.first(where: { $0.id == issue.entityID }), !value.deleted {
-                latest = ("upsert", try commonCommand(value))
-            }
-            for pending in selected { try syncStorage.removeOperation(pending.id) }
-            if keepLocal {
-                guard issue.current?.deleted != true else { throw ConnectionError.rejected(String(localized: "This shared expense was deleted. Keep its history and create a new expense if needed.")) }
-                let pending = try enqueue(entity: issue.entity, id: issue.entityID, action: latest.0, payload: latest.1)
-                try syncStorage.replaceSequence(pending.id, with: first.sequence, base: issue.current?.revision ?? 0)
-            } else if let cached = try syncStorage.remoteState(issue.entity, issue.entityID) {
-                try applyRemote(JSONDecoder().decode(RemoteRecord.self, from: cached.data))
-            } else {
-                let key = RemoteRecord.key(issue.entity, issue.entityID)
-                if let row = try context.fetch(FetchDescriptor<LedgerSchemaV3.SharedRecord>()).first(where: { $0.key == key }) { context.delete(row) }
-            }
-        }
-        try reloadAll(); saveCount += 1
-    }
+
 }
 
 extension LedgerStore {
@@ -891,7 +614,7 @@ extension LedgerStore {
                 _ = try enqueue(entity: "category", id: free.id, action: "upsert", payload: free)
                 offset = 1
             }
-            try putAnnualPlan(value)
+            try records.putAnnualPlan(value)
             let pending = try enqueue(entity: "budget_plan", id: value.id, action: "upsert", payload: value, offset: offset)
             if let confirmedBase, !prior { try syncStorage.operationState(pending.id)?.baseRevision = confirmedBase }
         }
@@ -902,98 +625,5 @@ extension LedgerStore {
               try JSONDecoder().decode(RemoteRecord.self, from: cached.data).payload.decoded(AnnualBudgetPlan.self) == snapshot else { return expected }
         return cached.revision
     }
-    private func putAnnualPlan(_ original: AnnualBudgetPlan) throws {
-        var value = original
-        value.allocations.sort { $0.categoryID.uuidString < $1.categoryID.uuidString }
-        if let saved = try context.fetch(FetchDescriptor<LedgerSchemaV4.AnnualPlanRecord>()).first(where: { $0.id == value.id }) {
-            saved.data = try JSONEncoder().encode(value)
-        } else { context.insert(try LedgerSchemaV4.AnnualPlanRecord(value)) }
-    }
-}
 
-extension LedgerStore {
-    private func resolvePlan(_ issue: SyncIssue, keepLocal: Bool) throws {
-        let selected = pendingChanges.filter { $0.entity == "budget_plan" && $0.entityID == issue.entityID }
-        guard let first = selected.first, let local = annualPlans.first(where: { $0.id == issue.entityID }) else { throw ConnectionError.invalidData }
-        try syncCommit {
-            for change in selected { try syncStorage.removeOperation(change.id) }
-            if keepLocal {
-                let canonical = issue.current?.entityID ?? local.id
-                let value = AnnualBudgetPlan(id: canonical, year: local.year, total: local.total, freeCategoryID: local.freeCategoryID, allocations: local.allocations)
-                if canonical != local.id, let row = try context.fetch(FetchDescriptor<LedgerSchemaV4.AnnualPlanRecord>()).first(where: { $0.id == local.id }) { context.delete(row) }
-                try putAnnualPlan(value)
-                let pending = try enqueue(entity: "budget_plan", id: canonical, action: "upsert", payload: value)
-                try syncStorage.replaceSequence(pending.id, with: first.sequence, base: issue.current?.revision ?? 0)
-            } else {
-                if let row = try context.fetch(FetchDescriptor<LedgerSchemaV4.AnnualPlanRecord>()).first(where: { $0.id == local.id }) { context.delete(row) }
-                if let current = issue.current {
-                    let latest = try syncStorage.remoteState(current.entity, current.entityID).flatMap { try JSONDecoder().decode(RemoteRecord.self, from: $0.data) }
-                    try applyRemote(latest ?? current)
-                } else if let cached = try syncStorage.remoteState("budget_plan", local.id) {
-                    try applyRemote(JSONDecoder().decode(RemoteRecord.self, from: cached.data))
-                }
-            }
-        }
-        try reloadAll(); saveCount += 1
-    }
-}
-
-protocol LedgerReadModel {
-    var categories: [CategoryValue] { get }
-    var archivedCategoryIDs: Set<UUID> { get }
-    var budgets: [YearBudgetValue] { get }
-    var expenses: [ExpenseValue] { get }
-    var annualPlans: [AnnualBudgetPlan] { get }
-    var sharedExpenses: [SharedExpenseValue] { get }
-    var repayments: [RepaymentValue] { get }
-}
-
-extension LedgerReadModel {
-    var activeCategories: [CategoryValue] { categories.filter { !archivedCategoryIDs.contains($0.id) } }
-
-    func budget(for categoryID: UUID, year: Int) -> YearBudgetValue? {
-        if let plan = annualPlan(year: year) {
-            return plan.allocations.first { $0.categoryID == categoryID }.map { YearBudgetValue(id: categoryID, categoryID: categoryID, year: year, amount: $0.amount) }
-        }
-        return budgets.first { $0.categoryID == categoryID && $0.year == year }
-    }
-
-    func overview(month: BudgetMonth) -> [CategoryBudget] {
-        if let plan = annualPlan(year: month.year) { return (try? AnnualBudgetCalculator.overview(plan, month: month, categories: activeCategories, expenses: expenses).categories) ?? [] }
-        return activeCategories.map {
-            BudgetCalculator.category($0, month: month, annual: budget(for: $0.id, year: month.year)?.amount, expenses: expenses)
-        }
-    }
-
-    func suggestedCategory(description: String) -> UUID? {
-        let normalized = description.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !normalized.isEmpty else { return nil }
-        return expenses.first { $0.description.compare(normalized, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }?.categoryID
-    }
-
-    var sharingConnections: [SharingConnection] {
-        let all = sharedExpenses.compactMap(\.connection) + repayments.map(\.connection)
-        return Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }).values.sorted { $0.otherName < $1.otherName }
-    }
-    func sharedBalance(_ connection: UUID, excludingRepayment: UUID? = nil) throws -> Int64 {
-        try SharedMath.summarize(expenses: sharedExpenses.filter { !$0.deleted && $0.status == "accepted" && $0.connection?.id == connection }.map { try $0.amounts },
-            repayments: repayments.filter { $0.connectionID == connection && $0.id != excludingRepayment }
-                .map { RepaymentAmounts(amount: $0.amount, paidByUser: $0.paidByUser) }).balance
-    }
-
-    func annualPlan(year: Int) -> AnnualBudgetPlan? { annualPlans.first { $0.year == year } }
-    func wholeBudget(month: BudgetMonth) throws -> AnnualBudgetOverview? {
-        try annualPlan(year: month.year).map { try AnnualBudgetCalculator.overview($0, month: month, categories: activeCategories, expenses: expenses) }
-    }
-    func legacyAllocations(year: Int) -> [CategoryAllocation] {
-        budgets.filter { $0.year == year && $0.amount > 0 }.map { CategoryAllocation(categoryID: $0.categoryID, amount: $0.amount) }
-    }
-    func displayName(for category: CategoryValue, year: Int) -> String {
-        if let plan = annualPlan(year: year) {
-            return category.id == plan.freeCategoryID ? String(localized: "Uncategorized") : category.name
-        }
-        // Before a plan exists, the default bucket uses the canonical stored name.
-        let hasLegacyBudget = budgets.contains { $0.categoryID == category.id && $0.year == year && $0.amount > 0 }
-        return category.name == "Uncategorized" && !hasLegacyBudget ? String(localized: "Uncategorized") : category.name
-    }
 }

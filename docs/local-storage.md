@@ -8,6 +8,8 @@ V1 models remain unchanged: flat categories, category/year budgets, personal exp
 
 `LedgerStore` owns one context with autosaving disabled. Domain changes and their pending operations save together, with rollback on failure. Preparation saves a complete immutable HTTP request before sending. Acknowledgment removes its pending operation and records the server result together. Dependent edits use our preceding acknowledged revision; they cannot silently rebase onto another device's edit. A failed acknowledgment retains the original bytes for a harmless retry.
 
+Views and synchronization use named `LedgerSession` operations on the database actor and read immutable `LedgerSnapshot` values. Arbitrary store closures stay private to that facade. `LedgerRecords` applies remote records and `LedgerConflictResolver` resolves reviewed conflicts in the same context; neither helper saves. `LedgerStore` retains the single save/rollback boundary and publishes only committed data. Pure derived queries live in `LedgerReadModel`.
+
 Each pull page, cached snapshots, domain updates, and cursor save together. Pending records are not overwritten. Conflicts retain local/server versions for user choice. Deletions remain tombstones; retaining an edited item deleted elsewhere creates a new ID. Concurrent category/year budgets resolve to one canonical server record. A cursor reset replays retained history without deleting local work.
 
 ## Locations and identity
